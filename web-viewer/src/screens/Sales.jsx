@@ -258,13 +258,12 @@ export default function Sales() {
           await supabase.from('credit_sales').delete().eq('id', editSales.credit_sales.id)
         }
       } else {
-        const { data: inserted } = await supabase.from('sales').insert({ id: Date.now(), ...data }).select().single()
+        const { data: inserted } = await supabase.from('sales').insert(data).select().single()
         if (isCredit && salesForm.credit_customer_id && inserted) {
           const totalRevenue = (Number(salesForm.crates) + Number(salesForm.pieces || 0) / 30) * Number(salesForm.price_per_crate)
           const deposit = Number(salesForm.amount_paid_now) || 0
           const amountOwed = Math.max(totalRevenue - deposit, 0)
           const { data: cs } = await supabase.from('credit_sales').insert({
-            id: Date.now() + 1,
             date: salesForm.date,
             month_year: toMonthYear(salesForm.date),
             customer_id: Number(salesForm.credit_customer_id),
@@ -339,7 +338,7 @@ export default function Sales() {
     try {
       const data = { date: domForm.date, month_year: toMonthYear(domForm.date), location: domForm.location || null, crates: Number(domForm.crates), pieces: Number(domForm.pieces), flock_id: domForm.flock_id ? Number(domForm.flock_id) : null }
       if (editDom) await supabase.from('domestic_usage').update(data).eq('id', editDom.id)
-      else await supabase.from('domestic_usage').insert({ id: Date.now(), ...data })
+      else await supabase.from('domestic_usage').insert(data)
       setShowDomModal(false)
       load()
     } finally {
@@ -376,7 +375,7 @@ export default function Sales() {
         const res = await supabase.from('other_income').update(data).eq('id', editIncome.id)
         err = res.error
       } else {
-        const res = await supabase.from('other_income').insert({ id: Date.now(), ...data })
+        const res = await supabase.from('other_income').insert(data)
         err = res.error
       }
       if (err) { alert('Failed to save: ' + err.message); return }
