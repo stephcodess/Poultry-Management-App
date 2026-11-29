@@ -371,8 +371,15 @@ export default function Sales() {
     setSaving(true)
     try {
       const data = { date: incomeForm.date, month_year: toMonthYear(incomeForm.date), category: incomeForm.category, description: incomeForm.description || null, amount: Number(incomeForm.amount), payment_method: incomeForm.payment_method }
-      if (editIncome) await supabase.from('other_income').update(data).eq('id', editIncome.id)
-      else await supabase.from('other_income').insert({ id: Date.now(), ...data })
+      let err
+      if (editIncome) {
+        const res = await supabase.from('other_income').update(data).eq('id', editIncome.id)
+        err = res.error
+      } else {
+        const res = await supabase.from('other_income').insert({ id: Date.now(), ...data })
+        err = res.error
+      }
+      if (err) { alert('Failed to save: ' + err.message); return }
       setShowIncomeModal(false)
       load()
     } finally {
