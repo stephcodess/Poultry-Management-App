@@ -288,9 +288,7 @@ ALTER TABLE app_settings ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "anon read app_settings" ON app_settings FOR SELECT USING (true);
 
 
--- â”€â”€â”€ DEBT PAYMENTS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
--- OTHER INCOME
+-- â”€â”€â”€ OTHER INCOME â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 CREATE TABLE IF NOT EXISTS other_income (
   id             BIGINT PRIMARY KEY DEFAULT extract(epoch from now())::bigint * 1000 + (random() * 999)::int,
   date           TEXT NOT NULL,
@@ -303,8 +301,10 @@ CREATE TABLE IF NOT EXISTS other_income (
 );
 
 ALTER TABLE other_income ENABLE ROW LEVEL SECURITY;
-CREATE POLICY anon read other_income ON other_income FOR SELECT USING (true);
+CREATE POLICY “anon read other_income” ON other_income FOR SELECT USING (true);
 
+
+-- â”€â”€â”€ DEBT PAYMENTS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 CREATE TABLE IF NOT EXISTS debt_payments (
   id              BIGINT PRIMARY KEY DEFAULT extract(epoch from now())::bigint * 1000 + (random() * 999)::int,
   credit_sale_id BIGINT NOT NULL REFERENCES credit_sales(id) ON DELETE CASCADE,
