@@ -20,7 +20,8 @@ async function writeOpeningStock(monthYear, eggs) {
   const { error: delErr } = await supabase.from('opening_stock').delete().eq('month_year', monthYear)
   if (delErr) throw delErr
   const { data, error } = await supabase.from('opening_stock')
-    .insert({ month_year: monthYear, flock_id: null, crates, pieces })
+    // Live table has no DEFAULT on id, so supply one
+    .insert({ id: Date.now(), month_year: monthYear, flock_id: null, crates, pieces })
     .select('id, crates, pieces')
   if (error) throw error
   return data || []
@@ -125,7 +126,13 @@ export default function Dashboard() {
     if (openStockRows.length === 0 && (prevProd.data || []).length > 0) {
       const closingEggs = sumEggs(prevOpenStockRes.data) + sumEggs(prevProd.data) - sumEggs(prevSal.data) - sumEggs(prevDom.data)
       if (closingEggs > 0) {
-        openStockRows = await writeOpeningStock(monthYear, closingEggs)
+        try {
+          openStockRows = await writeOpeningStock(monthYear, closingEggs)
+        } catch (err) {
+          console.error('Auto-seed opening stock failed:', err)
+          // Still show the derived value even if saving failed
+          openStockRows = [{ id: null, crates: Math.floor(closingEggs / 30), pieces: closingEggs % 30 }]
+        }
       }
     }
 
