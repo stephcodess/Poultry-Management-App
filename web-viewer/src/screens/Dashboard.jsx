@@ -7,6 +7,8 @@ import { supabase } from '../supabaseClient'
 import { useMonth } from '../utils/MonthContext'
 import { formatCurrency, formatEggs, formatMonthYear } from '../utils/format'
 import dayjs from 'dayjs'
+import Modal from '../components/common/Modal'
+import Button from '../components/common/Button'
 import styles from './Dashboard.module.css'
 
 const PIE_COLORS = ['#2563eb', '#16a34a', '#f59e0b', '#6366f1']
@@ -72,6 +74,8 @@ export default function Dashboard() {
   const [editingBalance, setEditingBalance] = useState(false)
   const [balanceInput, setBalanceInput] = useState('')
   const [refreshingStock, setRefreshingStock] = useState(false)
+  const [stockPreview, setStockPreview] = useState(null)
+  const [savingStock, setSavingStock] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -178,21 +182,36 @@ export default function Dashboard() {
       ])
       const firstErr = [pOpen, pProd, pSal, pDom].find(r => r.error)?.error
       if (firstErr) throw firstErr
-      const eggs = Math.max(0, sumEggs(pOpen.data) + sumEggs(pProd.data) - sumEggs(pSal.data) - sumEggs(pDom.data))
-      const ok = window.confirm(
-        `Recalculate opening stock from ${formatMonthYear(prevMonth)}'s closing stock?\n\n` +
-        `New value: ${Math.floor(eggs / 30)} crates, ${eggs % 30} pcs\n` +
-        `This replaces the current opening stock for ${formatMonthYear(monthYear)}.`
-      )
-      if (!ok) return
-      await writeOpeningStock(monthYear, eggs)
-      await load()
+      setStockPreview({
+        prevMonth,
+        opening: sumEggs(pOpen.data),
+        produced: sumEggs(pProd.data),
+        sold: sumEggs(pSal.data),
+        domestic: sumEggs(pDom.data),
+        eggs: Math.max(0, sumEggs(pOpen.data) + sumEggs(pProd.data) - sumEggs(pSal.data) - sumEggs(pDom.data)),
+        error: null,
+      })
     } catch (err) {
-      window.alert('Could not refresh opening stock: ' + (err.message || err))
+      setStockPreview({ error: 'Could not calculate opening stock: ' + (err.message || err) })
     } finally {
       setRefreshingStock(false)
     }
   }
+
+  async function handleConfirmOpeningStock() {
+    setSavingStock(true)
+    try {
+      await writeOpeningStock(monthYear, stockPreview.eggs)
+      setStockPreview(null)
+      await load()
+    } catch (err) {
+      setStockPreview(p => ({ ...p, error: 'Could not save opening stock: ' + (err.message || err) }))
+    } finally {
+      setSavingStock(false)
+    }
+  }
+
+  const closeStockPreview = () => { if (!savingStock) setStockPreview(null) }
 
   if (loading || !data) return (
     <div className={styles.loadingWrap}>
@@ -210,8 +229,6 @@ export default function Dashboard() {
   const salesEggs = sales.reduce((s, r) => s + ((r.crates || 0) * 30 + (r.pieces || 0)), 0)
   const totalOutflow = salesEggs + domEggs
   const closingEggs = Math.max(0, totalStock - totalOutflow)
-  const closingStockCrates = Math.floor(closingEggs / 30)
-  const closingStockPieces = closingEggs % 30
 
   // --- Revenue math ---
   const cashSalesRev = sales.filter(r => !r.payment_status || r.payment_status === 'cash')
@@ -352,7 +369,7 @@ export default function Dashboard() {
         />
         <KpiCard label="Monthly Production" value={formatEggs(totalProduced)} sub="This month" color="#2563eb" icon="🥚" />
         <KpiCard label="Total Outflow" value={formatEggs(totalOutflow)} sub="Sold + domestic" color="#f59e0b" icon="📤" />
-        <KpiCard label="Closing Stock" value={`${closingStockCrates} crates`} sub={`+ ${closingStockPieces} loose pieces`} color="#16a34a" icon="✅" />
+        <KpiCard label="Closing Stock" value={formatEggs(closingEggs)} sub="End of month" color="#16a34a" icon="✅" />
       </div>
 
       {/* KPI Row 2 — Finance */}
@@ -540,6 +557,51 @@ export default function Dashboard() {
         </div>
 
       </div>
+
+      {stockPreview && (
+        <Modal
+          title="Refresh Opening Stock"
+          onClose={closeStockPreview}
+          maxWidth={440}
+          footer={
+            <>
+              <Button variant="secondary" onClick={closeStockPreview} disabled={savingStock}>Cancel</Button>
+              {stockPreview.eggs != null && (
+                <Button onClick={handleConfirmOpeningStock} disabled={savingStock}>
+                  {savingStock ? 'Saving…' : 'Update Opening Stock'}
+                </Button>
+              )}
+            </>
+          }
+        >
+          {stockPreview.eggs != null && (
+            <div className={styles.stockModal}>
+              <p className={styles.stockModalIntro}>
+                Carry forward <strong>{formatMonthYear(stockPreview.prevMonth)}</strong>'s closing stock into <strong>{formatMonthYear(monthYear)}</strong>.
+              </p>
+              <div className={styles.stockBreakdown}>
+                <div><span>Opening stock</span><span>{formatEggs(stockPreview.opening)}</span></div>
+                <div><span>+ Produced</span><span>{formatEggs(stockPreview.produced)}</span></div>
+                <div><span>− Sold</span><span>{formatEggs(stockPreview.sold)}</span></div>
+                <div><span>− Domestic use</span><span>{formatEggs(stockPreview.domestic)}</span></div>
+              </div>
+              <div className={styles.stockCompare}>
+                <div className={styles.stockCompareItem}>
+                  <span className={styles.stockCompareLabel}>Current</span>
+                  <span className={styles.stockCompareValue}>{formatEggs(openingEggs)}</span>
+                </div>
+                <span className={styles.stockCompareArrow}>→</span>
+                <div className={`${styles.stockCompareItem} ${styles.stockCompareNew}`}>
+                  <span className={styles.stockCompareLabel}>New</span>
+                  <span className={styles.stockCompareValue}>{formatEggs(stockPreview.eggs)}</span>
+                </div>
+              </div>
+              <p className={styles.stockModalNote}>This replaces the current opening stock for {formatMonthYear(monthYear)}.</p>
+            </div>
+          )}
+          {stockPreview.error && <div className={styles.stockModalError}>{stockPreview.error}</div>}
+        </Modal>
+      )}
     </div>
   )
 }

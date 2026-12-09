@@ -229,6 +229,101 @@
   to { transform: rotate(360deg); }
 }
 
+.stockModal {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.stockModalIntro {
+  margin: 0;
+  font-size: 14px;
+  color: var(--color-text);
+  line-height: 1.5;
+}
+
+.stockBreakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  background: var(--color-bg, #f8fafc);
+  border: 1px solid var(--color-border, #e5e7eb);
+  border-radius: var(--radius-sm);
+  font-size: 13.5px;
+}
+
+.stockBreakdown > div {
+  display: flex;
+  justify-content: space-between;
+  color: var(--color-text-muted, #6b7280);
+}
+
+.stockBreakdown > div span:last-child {
+  color: var(--color-text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.stockCompare {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.stockCompareItem {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border, #e5e7eb);
+  border-radius: var(--radius-sm);
+}
+
+.stockCompareNew {
+  border-color: #6366f1;
+  background: #6366f10d;
+}
+
+.stockCompareLabel {
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted, #6b7280);
+}
+
+.stockCompareNew .stockCompareLabel {
+  color: #6366f1;
+}
+
+.stockCompareValue {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.stockCompareArrow {
+  color: var(--color-text-muted, #6b7280);
+  font-size: 18px;
+}
+
+.stockModalNote {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--color-text-muted, #6b7280);
+}
+
+.stockModalError {
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: #fee2e2;
+  color: #b91c1c;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+
 .kpiBadge {
   font-size: 12.5px;
   font-weight: 600;
