@@ -197,6 +197,38 @@
   font-size: 19.4px;
 }
 
+.kpiAction {
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--color-border, #e5e7eb);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted, #6b7280);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.kpiAction:hover:not(:disabled) {
+  background: #6366f118;
+  color: #6366f1;
+}
+
+.kpiAction:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.kpiActionSpin svg {
+  animation: kpiSpin 0.8s linear infinite;
+}
+
+@keyframes kpiSpin {
+  to { transform: rotate(360deg); }
+}
+
 .kpiBadge {
   font-size: 12.5px;
   font-weight: 600;

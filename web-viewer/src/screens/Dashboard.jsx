@@ -11,11 +11,27 @@ import styles from './Dashboard.module.css'
 
 const PIE_COLORS = ['#2563eb', '#16a34a', '#f59e0b', '#6366f1']
 
-function KpiCard({ label, value, sub, color = '#2563eb', icon }) {
+const sumEggs = rows => (rows || []).reduce((s, r) => s + (r.crates || 0) * 30 + (r.pieces || 0), 0)
+
+// Replace a month's opening stock with a single carried-forward row
+async function writeOpeningStock(monthYear, eggs) {
+  const crates = Math.floor(eggs / 30)
+  const pieces = eggs % 30
+  const { error: delErr } = await supabase.from('opening_stock').delete().eq('month_year', monthYear)
+  if (delErr) throw delErr
+  const { data, error } = await supabase.from('opening_stock')
+    .insert({ month_year: monthYear, flock_id: null, crates, pieces })
+    .select('id, crates, pieces')
+  if (error) throw error
+  return data || []
+}
+
+function KpiCard({ label, value, sub, color = '#2563eb', icon, action }) {
   return (
     <div className={styles.kpiCard}>
       <div className={styles.kpiTop}>
         <span className={styles.kpiIcon} style={{ background: color + '18', color }}>{icon}</span>
+        {action}
       </div>
       <div className={styles.kpiValue}>{value}</div>
       <div className={styles.kpiLabel}>{label}</div>
@@ -54,6 +70,7 @@ export default function Dashboard() {
   const [data, setData] = useState(null)
   const [editingBalance, setEditingBalance] = useState(false)
   const [balanceInput, setBalanceInput] = useState('')
+  const [refreshingStock, setRefreshingStock] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -61,7 +78,7 @@ export default function Dashboard() {
     const prevMonth = dayjs(monthYear + '-01').subtract(1, 'month').format('YYYY-MM')
 
     const [prod, sal, exp, fl, mov, cs, dp, domRes, otherRes, balRes, openStockRes,
-           prevProd, prevSal, prevDom, prevExpRes, prevBalRes, prevDpRes, prevCsRes] = await Promise.all([
+           prevProd, prevSal, prevDom, prevExpRes, prevBalRes, prevDpRes, prevCsRes, prevOpenStockRes] = await Promise.all([
       supabase.from('production').select('date, crates, pieces, flock_id, daily_yield_pct').eq('month_year', monthYear),
       supabase.from('sales').select('payment_status, crates, pieces, price_per_crate').eq('month_year', monthYear),
       supabase.from('expenses').select('amount, category').eq('month_year', monthYear),
@@ -69,18 +86,19 @@ export default function Dashboard() {
       supabase.from('flock_movements').select('flock_id, count'),
       supabase.from('credit_sales').select('amount_owed, amount_paid').eq('month_year', monthYear),
       supabase.from('debt_payments').select('amount').eq('month_year', monthYear),
-      supabase.from('domestic_usage').select('count, crates, pieces').eq('month_year', monthYear),
+      supabase.from('domestic_usage').select('crates, pieces').eq('month_year', monthYear),
       supabase.from('other_income').select('amount').eq('month_year', monthYear),
       supabase.from('monthly_balance').select('id, opening_balance').eq('month_year', monthYear).maybeSingle(),
       supabase.from('opening_stock').select('id, crates, pieces').eq('month_year', monthYear),
       // prev month for auto-seeding
       supabase.from('production').select('crates, pieces').eq('month_year', prevMonth),
       supabase.from('sales').select('payment_status, crates, pieces, price_per_crate').eq('month_year', prevMonth),
-      supabase.from('domestic_usage').select('count, crates, pieces').eq('month_year', prevMonth),
+      supabase.from('domestic_usage').select('crates, pieces').eq('month_year', prevMonth),
       supabase.from('expenses').select('amount').eq('month_year', prevMonth),
       supabase.from('monthly_balance').select('opening_balance').eq('month_year', prevMonth).maybeSingle(),
       supabase.from('debt_payments').select('amount').eq('month_year', prevMonth),
       supabase.from('credit_sales').select('amount_paid').eq('month_year', prevMonth),
+      supabase.from('opening_stock').select('crates, pieces').eq('month_year', prevMonth),
     ])
     const allCsRes = await supabase.from('credit_sales').select('amount_owed, amount_paid').neq('status', 'paid')
 
@@ -105,19 +123,9 @@ export default function Dashboard() {
     // ── Auto-seed opening stock if missing for this month ──
     let openStockRows = openStockRes.data || []
     if (openStockRows.length === 0 && (prevProd.data || []).length > 0) {
-      const prevProduced = (prevProd.data || []).reduce((s, r) => s + (r.crates || 0) * 30 + (r.pieces || 0), 0)
-      const prevSold    = (prevSal.data  || []).reduce((s, r) => s + (r.crates || 0) * 30 + (r.pieces || 0), 0)
-      const prevDomUsed = (prevDom.data  || []).reduce((s, r) => s + (r.crates != null ? (r.crates || 0) * 30 + (r.pieces || 0) : (r.count || 0)), 0)
-      const closingEggs = Math.max(0, prevProduced - prevSold - prevDomUsed)
-      const crates = Math.floor(closingEggs / 30)
-      const pieces = closingEggs % 30
+      const closingEggs = sumEggs(prevOpenStockRes.data) + sumEggs(prevProd.data) - sumEggs(prevSal.data) - sumEggs(prevDom.data)
       if (closingEggs > 0) {
-        const newId = Date.now() + 1
-        await supabase.from('opening_stock').upsert(
-          { id: newId, month_year: monthYear, flock_id: null, crates, pieces },
-          { onConflict: 'month_year,flock_id' }
-        )
-        openStockRows = [{ id: newId, crates, pieces }]
+        openStockRows = await writeOpeningStock(monthYear, closingEggs)
       }
     }
 
@@ -151,6 +159,34 @@ export default function Dashboard() {
     load()
   }
 
+  async function handleRefreshOpeningStock() {
+    setRefreshingStock(true)
+    try {
+      const prevMonth = dayjs(monthYear + '-01').subtract(1, 'month').format('YYYY-MM')
+      const [pOpen, pProd, pSal, pDom] = await Promise.all([
+        supabase.from('opening_stock').select('crates, pieces').eq('month_year', prevMonth),
+        supabase.from('production').select('crates, pieces').eq('month_year', prevMonth),
+        supabase.from('sales').select('crates, pieces').eq('month_year', prevMonth),
+        supabase.from('domestic_usage').select('crates, pieces').eq('month_year', prevMonth),
+      ])
+      const firstErr = [pOpen, pProd, pSal, pDom].find(r => r.error)?.error
+      if (firstErr) throw firstErr
+      const eggs = Math.max(0, sumEggs(pOpen.data) + sumEggs(pProd.data) - sumEggs(pSal.data) - sumEggs(pDom.data))
+      const ok = window.confirm(
+        `Recalculate opening stock from ${formatMonthYear(prevMonth)}'s closing stock?\n\n` +
+        `New value: ${Math.floor(eggs / 30)} crates, ${eggs % 30} pcs\n` +
+        `This replaces the current opening stock for ${formatMonthYear(monthYear)}.`
+      )
+      if (!ok) return
+      await writeOpeningStock(monthYear, eggs)
+      await load()
+    } catch (err) {
+      window.alert('Could not refresh opening stock: ' + (err.message || err))
+    } finally {
+      setRefreshingStock(false)
+    }
+  }
+
   if (loading || !data) return (
     <div className={styles.loadingWrap}>
       <div className={styles.spinner} />
@@ -163,7 +199,7 @@ export default function Dashboard() {
   // --- Egg math ---
   const totalProduced = production.reduce((s, r) => s + (r.crates || 0) * 30 + (r.pieces || 0), 0)
   const totalStock = openingEggs + totalProduced
-  const domEggs = domesticUsage.reduce((s, r) => s + (r.crates != null ? r.crates * 30 + (r.pieces || 0) : (r.count || 0)), 0)
+  const domEggs = domesticUsage.reduce((s, r) => s + ((r.crates || 0) * 30 + (r.pieces || 0)), 0)
   const salesEggs = sales.reduce((s, r) => s + ((r.crates || 0) * 30 + (r.pieces || 0)), 0)
   const totalOutflow = salesEggs + domEggs
   const closingEggs = Math.max(0, totalStock - totalOutflow)
@@ -290,7 +326,23 @@ export default function Dashboard() {
       {/* KPI Row 1 — Eggs */}
       <div className={styles.sectionLabel}>Egg Inventory</div>
       <div className={styles.kpiGrid}>
-        <KpiCard label="Opening Stock" value={formatEggs(openingEggs)} sub="Carried forward" color="#6366f1" icon="📦" />
+        <KpiCard label="Opening Stock" value={formatEggs(openingEggs)} sub="Carried forward" color="#6366f1" icon="📦"
+          action={
+            <button
+              type="button"
+              className={`${styles.kpiAction} ${refreshingStock ? styles.kpiActionSpin : ''}`}
+              onClick={handleRefreshOpeningStock}
+              disabled={refreshingStock}
+              title="Recalculate from last month's closing stock"
+              aria-label="Refresh opening stock"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                <polyline points="21 3 21 9 15 9" />
+              </svg>
+            </button>
+          }
+        />
         <KpiCard label="Monthly Production" value={formatEggs(totalProduced)} sub="This month" color="#2563eb" icon="🥚" />
         <KpiCard label="Total Outflow" value={formatEggs(totalOutflow)} sub="Sold + domestic" color="#f59e0b" icon="📤" />
         <KpiCard label="Closing Stock" value={`${closingStockCrates} crates`} sub={`+ ${closingStockPieces} loose pieces`} color="#16a34a" icon="✅" />
