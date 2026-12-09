@@ -269,8 +269,16 @@ export function buildMonthlyReportHtml({ summary, production, sales, domestic, e
     if (!prodByDate[r.date]) prodByDate[r.date] = {}
     prodByDate[r.date][r.flock_name || r.layer_type || 'Unknown'] = r
   })
-  const totalL1 = production.filter(r => r.layer_type === 'L1').reduce((s, r) => s + r.total_eggs, 0)
-  const totalL2 = production.filter(r => r.layer_type === 'L2').reduce((s, r) => s + r.total_eggs, 0)
+  const flockTotals = {}
+  production.forEach(r => {
+    const name = r.flock_name || LAYER_LABELS[r.layer_type] || r.layer_type || 'Unassigned'
+    if (!flockTotals[name]) flockTotals[name] = { eggs: 0, entries: 0 }
+    flockTotals[name].eggs += (r.crates || 0) * 30 + (r.pieces || 0)
+    flockTotals[name].entries += 1
+  })
+  const flockTotalList = Object.entries(flockTotals).sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }))
+  const prodCardCount = flockTotalList.length + 2
+  const prodGridCols = Math.min(prodCardCount, 4)
 
   // ── Sales aggregates ──────────────────────────────────────
   const totalCratesSold = sales.reduce((s, r) => s + (r.crates || 0), 0)
@@ -486,7 +494,7 @@ export function buildMonthlyReportHtml({ summary, production, sales, domestic, e
   <div class="hero-kpi hblue">
     <div class="hero-kpi-label">Total Production</div>
     <div class="hero-kpi-value">${formatEggs(totalProduced)}</div>
-    <div class="hero-kpi-sub">L1: ${formatEggs(totalL1)} &nbsp;|&nbsp; L2: ${formatEggs(totalL2)}</div>
+    <div class="hero-kpi-sub">${flockTotalList.map(([name, t]) => `${esc(name)}: ${formatEggs(t.eggs)}`).join(' &nbsp;|&nbsp; ') || 'No production entries'}</div>
   </div>
   <div class="hero-kpi hgreen">
     <div class="hero-kpi-label">Gross Revenue</div>
@@ -512,10 +520,9 @@ export function buildMonthlyReportHtml({ summary, production, sales, domestic, e
 <!-- ╚══════════════════════════════════════════════════════════╝ -->
 <div class="section">
   ${sectionHeader('🥚', '1. Production Record', '#2563eb')}
-  <div class="stat-grid stat-grid-4">
+  <div class="stat-grid" style="grid-template-columns:repeat(${prodGridCols},1fr)">
     ${statCard('Total Eggs Produced', formatEggs(totalProduced), `${production.length} daily entries`, 'sc-blue')}
-    ${statCard('Old Layers (L1)', formatEggs(totalL1), 'Cumulative', '')}
-    ${statCard('New Layers (L2)', formatEggs(totalL2), 'Cumulative', '')}
+    ${flockTotalList.map(([name, t]) => statCard(esc(name), formatEggs(t.eggs), `${totalProduced > 0 ? Math.round((t.eggs / totalProduced) * 100) : 0}% of total · ${t.entries} entries`, '')).join('')}
     ${statCard('Closing Stock', `${closingStockCrates}c ${closingStockPieces}p`, 'End of month', 'sc-green')}
   </div>
   <table>
