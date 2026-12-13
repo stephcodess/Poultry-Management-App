@@ -6,6 +6,8 @@ import {
   formatDate, formatCurrency, formatEggs, toMonthYear,
   OTHER_INCOME_CATEGORIES, PAYMENT_METHODS,
 } from '../utils/format'
+import { fetchAdvances, remainingEggs } from '../utils/advances'
+import AdvancePayments from './AdvancePayments'
 import Modal from '../components/common/Modal'
 import Button from '../components/common/Button'
 import FormField from '../components/common/FormField'
@@ -94,6 +96,7 @@ export default function Sales() {
   const [flocks, setFlocks] = useState([])
   const [customers, setCustomers] = useState([])
   const [otherIncomeList, setOtherIncomeList] = useState([])
+  const [advanceData, setAdvanceData] = useState({ advances: [], ready: true })
   const [activeTab, setActiveTab] = useState('sales')
   const [loading, setLoading] = useState(true)
 
@@ -128,7 +131,7 @@ export default function Sales() {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const [salesRes, domRes, pricesRes, flocksRes, custRes, incomeRes, csRes] = await Promise.all([
+      const [salesRes, domRes, pricesRes, flocksRes, custRes, incomeRes, csRes, advanceRes] = await Promise.all([
         supabase.from('sales')
           .select('*, flocks(name, color)')
           .eq('month_year', monthYear)
@@ -147,6 +150,7 @@ export default function Sales() {
         supabase.from('credit_sales')
           .select('id, date, month_year, customer_id, egg_size, crates, pieces, amount_owed, amount_paid, status')
           .eq('month_year', monthYear),
+        fetchAdvances(supabase),
       ])
 
       // credit_sale_id is excluded from Supabase sync — match credit_sales to sales
@@ -169,6 +173,7 @@ export default function Sales() {
       setFlocks(flocksRes.data || [])
       setCustomers(custRes.data || [])
       setOtherIncomeList(incomeRes.data || [])
+      setAdvanceData(advanceRes)
     } finally {
       setLoading(false)
     }
@@ -198,9 +203,10 @@ export default function Sales() {
     if (filterPayment) {
       const cs = r.credit_sales?.status
       if (filterPayment === 'cash' && r.payment_status !== 'cash') return false
+      if (filterPayment === 'prepaid' && r.payment_status !== 'prepaid') return false
       if (filterPayment === 'credit' && !(r.payment_status === 'credit' && cs === 'unpaid')) return false
       if (filterPayment === 'partial' && cs !== 'partial') return false
-      if (filterPayment === 'paid' && !(r.payment_status === 'cash' || cs === 'paid')) return false
+      if (filterPayment === 'paid' && !(r.payment_status === 'cash' || r.payment_status === 'prepaid' || cs === 'paid')) return false
     }
     return true
   })
@@ -295,7 +301,10 @@ export default function Sales() {
   }
 
   async function handleDeleteSales(row) {
-    if (!confirm('Delete this sales record?')) return
+    const message = row.payment_status === 'prepaid'
+      ? `Delete this collection? The eggs go back into stock and ${row.buyer_name || 'the customer'} can collect them again.`
+      : 'Delete this sales record?'
+    if (!confirm(message)) return
     if (row.credit_sales?.id) {
       await supabase.from('credit_sales').delete().eq('id', row.credit_sales.id)
     }
@@ -468,6 +477,7 @@ export default function Sales() {
       <div className={styles.tabBar}>
         {[
           { key: 'sales', icon: '🧾', label: 'Sales Records', count: sales.length },
+          { key: 'advances', icon: '🤝', label: 'Paid in Advance', count: advanceData.advances.filter(a => remainingEggs(a) > 0).length },
           { key: 'domestic', icon: '🏠', label: 'Domestic Usage & Gifting', count: domestic.length },
           { key: 'otherIncome', icon: '💼', label: 'Other Income', count: otherIncomeList.length },
         ].map(t => (
@@ -509,6 +519,7 @@ export default function Sales() {
                   <option value="">All</option>
                   <option value="cash">Cash</option>
                   <option value="credit">Credit (unpaid)</option>
+                  <option value="prepaid">Prepaid</option>
                   <option value="partial">Part Paid</option>
                   <option value="paid">Fully Paid</option>
                 </select>
@@ -555,7 +566,7 @@ export default function Sales() {
                           <PayBadge row={row} cs={cs} customerName={customerName} />
                           {can('write') && (
                             <div className={styles.actionBtns}>
-                              <Button size="sm" variant="secondary" onClick={() => openEditSales(row)}>Edit</Button>
+                              {row.payment_status !== 'prepaid' && <Button size="sm" variant="secondary" onClick={() => openEditSales(row)}>Edit</Button>}
                               <Button size="sm" variant="danger" onClick={() => handleDeleteSales(row)}>Del</Button>
                             </div>
                           )}
@@ -570,6 +581,12 @@ export default function Sales() {
               }
             </div>
           </>
+        )}
+
+        {/* ── Paid in Advance Tab ── */}
+        {activeTab === 'advances' && (
+          <AdvancePayments {...advanceData} prices={prices} flocks={flocks} customers={customers}
+            canWrite={can('write')} onChanged={load} />
         )}
 
         {/* ── Domestic Tab ── */}
@@ -911,6 +928,9 @@ function PayBadge({ row, cs, customerName }) {
   const base = { display: 'inline-block', borderRadius: 100, padding: '3px 10px', fontSize: 12, fontWeight: 600, maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
   if (!row.payment_status || row.payment_status === 'cash') {
     return <span style={{ ...base, background: '#f0fdf4', color: '#16a34a', border: '1px solid #bbf7d0' }}>Cash</span>
+  }
+  if (row.payment_status === 'prepaid') {
+    return <span style={{ ...base, background: '#eef2ff', color: '#4f46e5', border: '1px solid #c7d2fe' }} title={customerName}>Prepaid{customer}</span>
   }
   if (cs?.status === 'paid') {
     return <span style={{ ...base, background: '#f0fdf4', color: '#16a34a', border: '1px solid #bbf7d0' }} title={customerName}>Paid{customer}</span>

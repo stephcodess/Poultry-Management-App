@@ -313,6 +313,7 @@ export default function Sales() {
       key: 'payment_status', label: 'Payment', width: 180,
       render: (v, row) => {
         if (!v || v === 'cash') return <span className={styles.payBadgeCash}>Cash</span>
+        if (v === 'prepaid') return <span className={styles.payBadgePartial} title={row.buyer_name || ''}>Prepaid{row.buyer_name ? ` · ${row.buyer_name}` : ''}</span>
         const customer = row.credit_customer_name ? ` · ${row.credit_customer_name}` : ''
         if (row.credit_status === 'paid') {
           return <span className={styles.payBadgeCash} title={row.credit_customer_name || ''}>Paid{customer}</span>
@@ -331,7 +332,7 @@ export default function Sales() {
       key: 'actions', label: '', align: 'right', width: 110,
       render: (_, row) => (
         <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-          <Button size="sm" variant="secondary" onClick={() => openEditSales(row)}>Edit</Button>
+          {row.payment_status !== 'prepaid' && <Button size="sm" variant="secondary" onClick={() => openEditSales(row)}>Edit</Button>}
           <Button size="sm" variant="danger" onClick={() => handleDeleteSales(row.id)}>Del</Button>
         </div>
       )

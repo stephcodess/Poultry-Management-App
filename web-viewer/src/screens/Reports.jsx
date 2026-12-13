@@ -3,6 +3,7 @@ import dayjs from 'dayjs'
 import { supabase } from '../supabaseClient'
 import { buildPoultryControlHtml } from '../utils/buildPoultryControlReport'
 import { buildMonthlyReportHtml, buildAnnualReportHtml } from '../utils/buildReport'
+import { fetchAdvanceCash } from '../utils/advances'
 import { calcCashReceived, resolveOpeningBalance, CREDIT_CASH_COLUMNS } from '../utils/balance'
 import { useMonth } from '../utils/MonthContext'
 import Button from '../components/common/Button'
@@ -146,6 +147,7 @@ function MonthlyReport() {
       const openingErr = openingResults.find(r => r.error)?.error
       if (openingErr) throw openingErr
       const [openStockRows, creditRows, debtRows, otherRows] = openingResults.map(r => r.data || [])
+      const advances = await fetchAdvanceCash(supabase, monthYear)
       const openingBalanceRow = await resolveOpeningBalance(supabase, monthYear)
 
       const settings = Object.fromEntries((settingsRaw || []).map(r => [r.key, r.value]))
@@ -167,7 +169,7 @@ function MonthlyReport() {
 
       // Cash received, same definition as the dashboard
       const cashReceived = calcCashReceived({
-        sales: flatSales, creditSales: creditRows, debtPayments: debtRows, otherIncome: otherRows,
+        sales: flatSales, creditSales: creditRows, debtPayments: debtRows, otherIncome: otherRows, advances,
       })
 
       // Closing stock: opening stock + produced - sold - domestic

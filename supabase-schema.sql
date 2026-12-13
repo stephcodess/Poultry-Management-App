@@ -344,3 +344,6 @@ END $$;
 
 
 
+
+-- Advance payments (customers who pay now and collect later) are in
+-- supabase-advance-payments.sql. Run that file after this one.

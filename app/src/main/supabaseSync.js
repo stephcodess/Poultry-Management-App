@@ -8,6 +8,8 @@ const TABLES = [
   { name: 'credit_customers', conflictKey: 'id',                 exclude: [] },
   { name: 'credit_sales',     conflictKey: 'id',                 exclude: ['amount_owed'] },
   { name: 'sales',            conflictKey: 'id',                 exclude: ['total_revenue', 'credit_customer_id', 'credit_sale_id'] },
+  { name: 'advance_payments', conflictKey: 'id',                 exclude: [] },
+  { name: 'advance_pickups',  conflictKey: 'id',                 exclude: [] },
   { name: 'domestic_usage',   conflictKey: 'id',                 exclude: [] },
   { name: 'expenses',         conflictKey: 'id',                 exclude: [] },
   { name: 'feed_log',         conflictKey: 'id',                 exclude: ['total_cost'] },

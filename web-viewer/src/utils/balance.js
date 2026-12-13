@@ -1,3 +1,5 @@
+import { fetchAdvanceCash } from './advances'
+
 const sumBy = (rows, field) => (rows || []).reduce((s, r) => s + (r[field] || 0), 0)
 
 // Use when selecting credit_sales for calcCashReceived
@@ -11,13 +13,14 @@ function upfrontDeposit(sale) {
 }
 
 // Money actually received in a month: cash sales, credit deposits, debt
-// repayments and other income (loans, asset sales, etc.)
-export function calcCashReceived({ sales, creditSales, debtPayments, otherIncome }) {
+// repayments, advance payments and other income (loans, asset sales, etc.).
+// 'prepaid' sales are collections of eggs already paid for through advances.
+export function calcCashReceived({ sales, creditSales, debtPayments, otherIncome, advances }) {
   const cashSales = (sales || [])
     .filter(r => !r.payment_status || r.payment_status === 'cash')
     .reduce((s, r) => s + ((r.crates || 0) + (r.pieces || 0) / 30) * (r.price_per_crate || 0), 0)
   const deposits = (creditSales || []).reduce((s, r) => s + upfrontDeposit(r), 0)
-  return cashSales + deposits + sumBy(debtPayments, 'amount') + sumBy(otherIncome, 'amount')
+  return cashSales + deposits + sumBy(debtPayments, 'amount') + sumBy(otherIncome, 'amount') + sumBy(advances, 'amount')
 }
 
 const AUTO_NOTE = 'Auto-derived from'
@@ -35,14 +38,15 @@ function unwrap({ data, error }) {
 
 async function getMonthNet(supabase, monthYear) {
   const rows = (table, columns) => supabase.from(table).select(columns).eq('month_year', monthYear).then(unwrap)
-  const [sales, creditSales, debtPayments, otherIncome, expenses] = await Promise.all([
+  const [sales, creditSales, debtPayments, otherIncome, expenses, advances] = await Promise.all([
     rows('sales', 'payment_status, crates, pieces, price_per_crate'),
     rows('credit_sales', CREDIT_CASH_COLUMNS),
     rows('debt_payments', 'amount'),
     rows('other_income', 'amount'),
     rows('expenses', 'amount'),
+    fetchAdvanceCash(supabase, monthYear),
   ])
-  return calcCashReceived({ sales, creditSales, debtPayments, otherIncome }) - sumBy(expenses, 'amount')
+  return calcCashReceived({ sales, creditSales, debtPayments, otherIncome, advances }) - sumBy(expenses, 'amount')
 }
 
 // Opening balance row for a month. Balances that were entered by hand or taken

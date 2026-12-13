@@ -9,6 +9,7 @@ import { formatCurrency, formatEggs, formatMonthYear } from '../utils/format'
 import dayjs from 'dayjs'
 import Modal from '../components/common/Modal'
 import Button from '../components/common/Button'
+import { fetchAdvances, reservedEggs } from '../utils/advances'
 import { calcCashReceived, resolveOpeningBalance, CREDIT_CASH_COLUMNS } from '../utils/balance'
 import styles from './Dashboard.module.css'
 
@@ -84,7 +85,7 @@ export default function Dashboard() {
     const prevMonth = dayjs(monthYear + '-01').subtract(1, 'month').format('YYYY-MM')
 
     const [prod, sal, exp, fl, mov, cs, dp, domRes, otherRes, openStockRes,
-           prevProd, prevSal, prevDom, prevOpenStockRes, balRecord] = await Promise.all([
+           prevProd, prevSal, prevDom, prevOpenStockRes, balRecord, advanceRes] = await Promise.all([
       supabase.from('production').select('date, crates, pieces, flock_id, daily_yield_pct').eq('month_year', monthYear),
       supabase.from('sales').select('payment_status, crates, pieces, price_per_crate').eq('month_year', monthYear),
       supabase.from('expenses').select('amount, category').eq('month_year', monthYear),
@@ -105,6 +106,7 @@ export default function Dashboard() {
         console.error('Opening balance failed:', err)
         return null
       }),
+      fetchAdvances(supabase),
     ])
     const allCsRes = await supabase.from('credit_sales').select('amount_owed, amount_paid').neq('status', 'paid')
 
@@ -132,6 +134,7 @@ export default function Dashboard() {
       flocks: fl.data || [],
       movements: mov.data || [],
       creditSales: cs.data || [],
+      advances: advanceRes.advances,
       debtPayments: dp.data || [],
       domesticUsage: domRes.data || [],
       otherIncome: otherRes.data || [],
@@ -203,7 +206,7 @@ export default function Dashboard() {
     </div>
   )
 
-  const { production, sales, expenses, flocks, movements, creditSales, debtPayments, domesticUsage, otherIncome, openingBalance, openingBalanceId, openingEggs, allOutstandingCs } = data
+  const { production, sales, expenses, flocks, movements, creditSales, advances, debtPayments, domesticUsage, otherIncome, openingBalance, openingBalanceId, openingEggs, allOutstandingCs } = data
 
   // --- Egg math ---
   const totalProduced = production.reduce((s, r) => s + (r.crates || 0) * 30 + (r.pieces || 0), 0)
@@ -212,14 +215,18 @@ export default function Dashboard() {
   const salesEggs = sales.reduce((s, r) => s + ((r.crates || 0) * 30 + (r.pieces || 0)), 0)
   const totalOutflow = salesEggs + domEggs
   const closingEggs = Math.max(0, totalStock - totalOutflow)
+  const prepaidEggs = reservedEggs(advances, monthYear)
 
   // --- Revenue math ---
   const cashSalesRev = sales.filter(r => !r.payment_status || r.payment_status === 'cash')
     .reduce((s, r) => s + ((r.crates || 0) + (r.pieces || 0) / 30) * (r.price_per_crate || 0), 0)
   const creditRev = creditSales.reduce((s, r) => s + (r.amount_owed || 0), 0)
+  const prepaidRev = sales.filter(r => r.payment_status === 'prepaid')
+    .reduce((s, r) => s + ((r.crates || 0) + (r.pieces || 0) / 30) * (r.price_per_crate || 0), 0)
+  const uncollected = creditSales.reduce((s, r) => s + Math.max(0, (r.amount_owed || 0) - (r.amount_paid || 0)), 0)
   const otherIncomeTotal = otherIncome.reduce((s, r) => s + (r.amount || 0), 0)
-  const grossRevenue = cashSalesRev + creditRev + otherIncomeTotal
-  const cashReceived = calcCashReceived({ sales, creditSales, debtPayments, otherIncome })
+  const grossRevenue = cashSalesRev + creditRev + prepaidRev + otherIncomeTotal
+  const cashReceived = calcCashReceived({ sales, creditSales, debtPayments, otherIncome, advances: advances.filter(a => a.month_year === monthYear) })
   const totalExpenses = expenses.reduce((s, r) => s + (r.amount || 0), 0)
   const totalCashIn = openingBalance + cashReceived
   const closingBalance = totalCashIn - totalExpenses
@@ -350,7 +357,7 @@ export default function Dashboard() {
         />
         <KpiCard label="Monthly Production" value={formatEggs(totalProduced)} sub="This month" color="#2563eb" icon="🥚" />
         <KpiCard label="Total Outflow" value={formatEggs(totalOutflow)} sub="Sold + domestic" color="#f59e0b" icon="📤" />
-        <KpiCard label="Closing Stock" value={formatEggs(closingEggs)} sub="End of month" color="#16a34a" icon="✅" />
+        <KpiCard label="Closing Stock" value={formatEggs(closingEggs)} sub={prepaidEggs > 0 ? `${formatEggs(prepaidEggs)} already paid for, not yet collected` : 'End of month'} color="#16a34a" icon="✅" />
       </div>
 
       {/* KPI Row 2 — Finance */}
@@ -359,7 +366,7 @@ export default function Dashboard() {
         <KpiCard
           label="Cash Received"
           value={formatCurrency(cashReceived)}
-          sub={grossRevenue !== cashReceived ? `${formatCurrency(grossRevenue - cashReceived)} uncollected` : 'All sales collected'}
+          sub={uncollected > 0 ? `${formatCurrency(uncollected)} uncollected` : 'All sales collected'}
           color="#16a34a" icon="💰"
         />
         <KpiCard label="Total Expenses" value={formatCurrency(totalExpenses)} sub="Operating costs" color="#dc2626" icon="💸" />
@@ -501,7 +508,7 @@ export default function Dashboard() {
             {grossRevenue !== cashReceived && (
               <div className={styles.summaryRow} style={{ opacity: 0.6, fontSize: 13 }}>
                 <span className={styles.summaryLabel}>Gross Revenue: {formatCurrency(grossRevenue)}</span>
-                <span className={styles.summaryValue} style={{ color: '#d97706' }}>{formatCurrency(grossRevenue - cashReceived)} uncollected</span>
+                {uncollected > 0 && <span className={styles.summaryValue} style={{ color: '#d97706' }}>{formatCurrency(uncollected)} uncollected</span>}
               </div>
             )}
             <div className={styles.summaryDivider} />

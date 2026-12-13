@@ -50,7 +50,15 @@ function getCashReceived(db, monthYear) {
     WHERE month_year = ?
   `).get(monthYear).v
 
-  return cashSales + creditDeposits + debtRepayments + otherIncome
+  // Paid up front for eggs collected later; the collections are 'prepaid' sales,
+  // which cashSales above leaves out
+  const advances = db.prepare(`
+    SELECT COALESCE(SUM(amount), 0) AS v
+    FROM advance_payments
+    WHERE month_year = ?
+  `).get(monthYear).v
+
+  return cashSales + creditDeposits + debtRepayments + otherIncome + advances
 }
 
 const AUTO_BALANCE_NOTE = 'Auto-derived from'

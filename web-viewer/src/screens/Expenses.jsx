@@ -10,6 +10,7 @@ import Modal from '../components/common/Modal'
 import Button from '../components/common/Button'
 import FormField from '../components/common/FormField'
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts'
+import { fetchAdvanceCash } from '../utils/advances'
 import { calcCashReceived, resolveOpeningBalance, isAutoBalance, CREDIT_CASH_COLUMNS } from '../utils/balance'
 import styles from './Expenses.module.css'
 import dayjs from 'dayjs'
@@ -109,7 +110,7 @@ export default function Expenses() {
     setLoading(true)
     try {
       const [expRes, salesRes, dpRes, staffRes, cfgRes,
-             csRes, otherRes, balRecord] = await Promise.all([
+             csRes, otherRes, balRecord, advances] = await Promise.all([
         supabase.from('expenses').select('*').eq('month_year', monthYear).order('date', { ascending: false }),
         supabase.from('sales').select('payment_status, crates, pieces, price_per_crate').eq('month_year', monthYear),
         supabase.from('debt_payments').select('amount').eq('month_year', monthYear),
@@ -122,10 +123,11 @@ export default function Expenses() {
           console.error('Opening balance failed:', err)
           return null
         }),
+        fetchAdvanceCash(supabase, monthYear),
       ])
       setRecords(expRes.data || [])
       setCashReceived(calcCashReceived({
-        sales: salesRes.data, creditSales: csRes.data, debtPayments: dpRes.data, otherIncome: otherRes.data,
+        sales: salesRes.data, creditSales: csRes.data, debtPayments: dpRes.data, otherIncome: otherRes.data, advances,
       }))
 
       setBalance(balRecord)

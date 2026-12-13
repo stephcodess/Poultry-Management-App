@@ -352,6 +352,35 @@ function runMigrations() {
     CREATE INDEX IF NOT EXISTS idx_other_income_month ON other_income(month_year);
   `)
 
+  // ── ADVANCE PAYMENTS (recorded on the web, synced here so cash totals match) ─
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS advance_payments (
+      id              INTEGER PRIMARY KEY AUTOINCREMENT,
+      date            TEXT    NOT NULL,
+      month_year      TEXT    NOT NULL,
+      customer_name   TEXT    NOT NULL,
+      phone           TEXT,
+      egg_size        TEXT    NOT NULL,
+      price_per_crate REAL    NOT NULL DEFAULT 0,
+      crates          INTEGER NOT NULL DEFAULT 0,
+      pieces          INTEGER NOT NULL DEFAULT 0,
+      amount          REAL    NOT NULL DEFAULT 0,
+      payment_method  TEXT    NOT NULL DEFAULT 'Cash',
+      notes           TEXT,
+      created_at      TEXT    DEFAULT (datetime('now')),
+      updated_at      TEXT    DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_advance_payments_month ON advance_payments(month_year);
+
+    CREATE TABLE IF NOT EXISTS advance_pickups (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      advance_id INTEGER NOT NULL REFERENCES advance_payments(id) ON DELETE RESTRICT,
+      sale_id    INTEGER NOT NULL UNIQUE REFERENCES sales(id) ON DELETE CASCADE,
+      created_at TEXT    DEFAULT (datetime('now'))
+    );
+  `)
+
   // ── OFFLINE SYNC QUEUE ──────────────────────────────────────────────────────
   db.exec(`
     CREATE TABLE IF NOT EXISTS offline_queue (
