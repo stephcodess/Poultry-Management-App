@@ -28,8 +28,12 @@ function getCashReceived(db, monthYear) {
     WHERE month_year = ? AND (payment_status = 'cash' OR payment_status IS NULL)
   `).get(monthYear).v
 
+  // amount_paid is a running total that includes every debt_payments row, so
+  // only the remainder is an up-front deposit (payments are counted below)
   const creditDeposits = db.prepare(`
-    SELECT COALESCE(SUM(cs.amount_paid), 0) AS v
+    SELECT COALESCE(SUM(MAX(0, cs.amount_paid - COALESCE(
+      (SELECT SUM(dp.amount) FROM debt_payments dp WHERE dp.credit_sale_id = cs.id), 0
+    ))), 0) AS v
     FROM credit_sales cs
     WHERE cs.month_year = ? AND cs.amount_paid > 0
   `).get(monthYear).v
@@ -47,6 +51,42 @@ function getCashReceived(db, monthYear) {
   `).get(monthYear).v
 
   return cashSales + creditDeposits + debtRepayments + otherIncome
+}
+
+const AUTO_BALANCE_NOTE = 'Auto-derived from'
+
+// Opening balance for a month. Balances entered by hand or taken from a record
+// are returned untouched. A missing or auto-derived balance is recalculated from
+// the previous month's closing, so late edits carry forward.
+function resolveOpeningBalance(db, monthYear) {
+  const getRow = db.prepare('SELECT opening_balance, notes FROM monthly_balance WHERE month_year = ?')
+  const row = getRow.get(monthYear)
+  if (row && !(row.notes || '').startsWith(AUTO_BALANCE_NOTE)) {
+    return { opening_balance: row.opening_balance, source: 'stored' }
+  }
+
+  const [year, month] = monthYear.split('-').map(Number)
+  const prevMonth = month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, '0')}`
+  if (row && !getRow.get(prevMonth)) return { opening_balance: row.opening_balance, source: 'stored' }
+
+  const prevOpening = getRow.get(prevMonth) ? resolveOpeningBalance(db, prevMonth).opening_balance : 0
+  const expenses = db.prepare(
+    'SELECT COALESCE(SUM(amount), 0) AS v FROM expenses WHERE month_year = ?'
+  ).get(prevMonth).v
+  const derived = Math.round((prevOpening + getCashReceived(db, prevMonth) - expenses) * 100) / 100
+
+  if (!row) {
+    db.prepare(`
+      INSERT INTO monthly_balance (month_year, opening_balance, notes, updated_at)
+      VALUES (?, ?, ?, datetime('now'))
+      ON CONFLICT(month_year) DO NOTHING
+    `).run(monthYear, derived, `${AUTO_BALANCE_NOTE} ${prevMonth}`)
+  } else if (Math.abs(derived - row.opening_balance) >= 0.01) {
+    db.prepare(
+      "UPDATE monthly_balance SET opening_balance = ?, updated_at = datetime('now') WHERE month_year = ?"
+    ).run(derived, monthYear)
+  }
+  return { opening_balance: derived, source: 'auto' }
 }
 
 let _mainWindow = null
@@ -702,6 +742,8 @@ function registerBalanceInto(ipcMain) {
 
   ipcMain.handle('balance:upsert', (_, { month_year, opening_balance, notes }) => {
     const db = getDb()
+    // A saved edit is manual: don't let it keep the auto note, or it would be recalculated
+    const savedNotes = notes && !notes.startsWith(AUTO_BALANCE_NOTE) ? notes : 'Manual entry'
     db.prepare(`
       INSERT INTO monthly_balance (month_year, opening_balance, notes, updated_at)
       VALUES (?, ?, ?, datetime('now'))
@@ -709,7 +751,7 @@ function registerBalanceInto(ipcMain) {
         opening_balance = excluded.opening_balance,
         notes = excluded.notes,
         updated_at = excluded.updated_at
-    `).run(month_year, opening_balance, notes || null)
+    `).run(month_year, opening_balance, savedNotes)
     const row = db.prepare('SELECT * FROM monthly_balance WHERE month_year = ?').get(month_year)
     syncWrite('monthly_balance', 'upsert', row)
     return { success: true }
@@ -740,39 +782,8 @@ function registerBalanceInto(ipcMain) {
     return { success: true, closingBalance }
   })
 
-  // Auto-load: if month_year has no opening balance row, compute it from the previous month
-  // and persist it. Safe to call every time the app loads a month.
-  ipcMain.handle('balance:autoLoad', (_, monthYear) => {
-    const db = getDb()
-    const existing = db.prepare(
-      'SELECT opening_balance FROM monthly_balance WHERE month_year = ?'
-    ).get(monthYear)
-
-    if (existing) return { opening_balance: existing.opening_balance, source: 'stored' }
-
-    // Compute previous month
-    const [year, month] = monthYear.split('-').map(Number)
-    const prevDate = new Date(year, month - 2, 1) // month-1 is current, month-2 is previous
-    const prevMonthYear = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`
-
-    const prevBalance = db.prepare(
-      'SELECT opening_balance FROM monthly_balance WHERE month_year = ?'
-    ).get(prevMonthYear)
-    const prevCashReceived = getCashReceived(db, prevMonthYear)
-    const expenses = db.prepare(
-      'SELECT COALESCE(SUM(amount),0) AS v FROM expenses WHERE month_year = ?'
-    ).get(prevMonthYear)
-
-    const derivedOpening = (prevBalance?.opening_balance || 0) + prevCashReceived - (expenses?.v || 0)
-
-    db.prepare(`
-      INSERT INTO monthly_balance (month_year, opening_balance, notes, updated_at)
-      VALUES (?, ?, ?, datetime('now'))
-      ON CONFLICT(month_year) DO NOTHING
-    `).run(monthYear, derivedOpening, `Auto-derived from ${prevMonthYear}`)
-
-    return { opening_balance: derivedOpening, source: 'auto' }
-  })
+  // Safe to call every time the app loads a month
+  ipcMain.handle('balance:autoLoad', (_, monthYear) => resolveOpeningBalance(getDb(), monthYear))
 }
 
 // ─── SETTINGS ─────────────────────────────────────────────────────────────────

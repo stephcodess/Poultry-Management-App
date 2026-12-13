@@ -10,6 +10,7 @@ import Modal from '../components/common/Modal'
 import Button from '../components/common/Button'
 import FormField from '../components/common/FormField'
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts'
+import { calcCashReceived, resolveOpeningBalance, isAutoBalance, CREDIT_CASH_COLUMNS } from '../utils/balance'
 import styles from './Expenses.module.css'
 import dayjs from 'dayjs'
 
@@ -107,45 +108,26 @@ export default function Expenses() {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const prevMonth = dayjs(monthYear + '-01').subtract(1, 'month').format('YYYY-MM')
-      const [expRes, salesRes, balRes, dpRes, staffRes, cfgRes,
-             prevSalRes, prevExpRes, prevBalRes, prevDpRes, prevCsRes] = await Promise.all([
+      const [expRes, salesRes, dpRes, staffRes, cfgRes,
+             csRes, otherRes, balRecord] = await Promise.all([
         supabase.from('expenses').select('*').eq('month_year', monthYear).order('date', { ascending: false }),
         supabase.from('sales').select('payment_status, crates, pieces, price_per_crate').eq('month_year', monthYear),
-        supabase.from('monthly_balance').select('*').eq('month_year', monthYear).maybeSingle(),
         supabase.from('debt_payments').select('amount').eq('month_year', monthYear),
         supabase.from('users').select('id, name, position, is_active').order('name'),
         supabase.from('app_settings').select('value').eq('key', 'feed_bag_kg').maybeSingle(),
-        supabase.from('sales').select('payment_status, crates, pieces, price_per_crate').eq('month_year', prevMonth),
-        supabase.from('expenses').select('amount').eq('month_year', prevMonth),
-        supabase.from('monthly_balance').select('opening_balance').eq('month_year', prevMonth).maybeSingle(),
-        supabase.from('debt_payments').select('amount').eq('month_year', prevMonth),
-        supabase.from('credit_sales').select('amount_paid').eq('month_year', prevMonth),
+        supabase.from('credit_sales').select(CREDIT_CASH_COLUMNS).eq('month_year', monthYear),
+        supabase.from('other_income').select('amount').eq('month_year', monthYear),
+        // Keep the page usable if the balance can't be worked out
+        resolveOpeningBalance(supabase, monthYear).catch(err => {
+          console.error('Opening balance failed:', err)
+          return null
+        }),
       ])
       setRecords(expRes.data || [])
-      const cashSales = (salesRes.data || [])
-        .filter(r => !r.payment_status || r.payment_status === 'cash')
-        .reduce((sum, r) => sum + ((r.crates || 0) + (r.pieces || 0) / 30) * (r.price_per_crate || 0), 0)
-      const repayments = (dpRes.data || []).reduce((sum, r) => sum + (r.amount || 0), 0)
-      setCashReceived(cashSales + repayments)
+      setCashReceived(calcCashReceived({
+        sales: salesRes.data, creditSales: csRes.data, debtPayments: dpRes.data, otherIncome: otherRes.data,
+      }))
 
-      // Auto-seed opening balance from last month's closing if not yet set for this month
-      let balRecord = balRes.data
-      if (!balRecord && prevBalRes.data != null) {
-        const prevCashSales = (prevSalRes.data || [])
-          .filter(r => !r.payment_status || r.payment_status === 'cash')
-          .reduce((sum, r) => sum + ((r.crates || 0) + (r.pieces || 0) / 30) * (r.price_per_crate || 0), 0)
-        const prevDeposits   = (prevCsRes.data  || []).reduce((sum, r) => sum + (r.amount_paid || 0), 0)
-        const prevRepayments = (prevDpRes.data  || []).reduce((sum, r) => sum + (r.amount || 0), 0)
-        const prevTotalExp   = (prevExpRes.data || []).reduce((sum, r) => sum + (r.amount || 0), 0)
-        const derived = (prevBalRes.data.opening_balance || 0) + prevCashSales + prevDeposits + prevRepayments - prevTotalExp
-        const newId = Date.now()
-        await supabase.from('monthly_balance').upsert(
-          { id: newId, month_year: monthYear, opening_balance: derived, notes: `Auto-derived from ${prevMonth}` },
-          { onConflict: 'month_year' }
-        )
-        balRecord = { id: newId, opening_balance: derived }
-      }
       setBalance(balRecord)
       setStaffList(staffRes.data || [])
       if (cfgRes.data?.value) setBagKg(Number(cfgRes.data.value) || 25)
@@ -233,7 +215,7 @@ export default function Expenses() {
       id: balance?.id ?? Date.now(),
       month_year: monthYear,
       opening_balance: Number(balanceDraft) || 0,
-      notes: balanceNotesDraft || null,
+      notes: balanceNotesDraft && !isAutoBalance({ notes: balanceNotesDraft }) ? balanceNotesDraft : 'Manual entry',
     }
     await supabase.from('monthly_balance').upsert(row, { onConflict: 'month_year' })
     setShowBalanceModal(false)
@@ -272,7 +254,7 @@ export default function Expenses() {
               <span className={styles.walletStatLabel}>
                 Opening Balance
                 {can('manage_settings') && (
-                  <button className={styles.editBalanceBtn} onClick={() => { setBalanceDraft(String(openingBalance)); setBalanceNotesDraft(balance?.notes || ''); setShowBalanceModal(true) }} title="Edit opening balance">✎</button>
+                  <button className={styles.editBalanceBtn} onClick={() => { setBalanceDraft(String(openingBalance)); setBalanceNotesDraft(isAutoBalance(balance) ? '' : balance?.notes || ''); setShowBalanceModal(true) }} title="Edit opening balance">✎</button>
                 )}
               </span>
               <span className={styles.walletStatValue}>{formatCurrency(openingBalance)}</span>

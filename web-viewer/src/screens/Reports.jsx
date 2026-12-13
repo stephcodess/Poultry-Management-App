@@ -3,6 +3,7 @@ import dayjs from 'dayjs'
 import { supabase } from '../supabaseClient'
 import { buildPoultryControlHtml } from '../utils/buildPoultryControlReport'
 import { buildMonthlyReportHtml, buildAnnualReportHtml } from '../utils/buildReport'
+import { calcCashReceived, resolveOpeningBalance, CREDIT_CASH_COLUMNS } from '../utils/balance'
 import { useMonth } from '../utils/MonthContext'
 import Button from '../components/common/Button'
 import s from './Screen.module.css'
@@ -138,14 +139,14 @@ function MonthlyReport() {
       // Opening figures and cash received. Fail loudly: a silent 0 here would misstate closing figures
       const openingResults = await Promise.all([
         supabase.from('opening_stock').select('crates, pieces').eq('month_year', monthYear),
-        supabase.from('monthly_balance').select('opening_balance').eq('month_year', monthYear),
-        supabase.from('credit_sales').select('amount_paid').eq('month_year', monthYear),
+        supabase.from('credit_sales').select(CREDIT_CASH_COLUMNS).eq('month_year', monthYear),
         supabase.from('debt_payments').select('amount').eq('month_year', monthYear),
         supabase.from('other_income').select('amount').eq('month_year', monthYear),
       ])
       const openingErr = openingResults.find(r => r.error)?.error
       if (openingErr) throw openingErr
-      const [openStockRows, balanceRows, creditRows, debtRows, otherRows] = openingResults.map(r => r.data || [])
+      const [openStockRows, creditRows, debtRows, otherRows] = openingResults.map(r => r.data || [])
+      const openingBalanceRow = await resolveOpeningBalance(supabase, monthYear)
 
       const settings = Object.fromEntries((settingsRaw || []).map(r => [r.key, r.value]))
 
@@ -161,16 +162,13 @@ function MonthlyReport() {
       const totalProduced = flatProd.reduce((s, r) => s + (r.crates || 0) * 30 + (r.pieces || 0), 0)
       const grossRevenue  = flatSales.reduce((s, r) => s + ((r.crates || 0) + (r.pieces || 0) / 30) * (r.price_per_crate || 0), 0)
       const totalExpenses = (expenses || []).reduce((s, r) => s + (r.amount || 0), 0)
-      const openingBalance = balanceRows[0]?.opening_balance || 0
+      const openingBalance = openingBalanceRow?.opening_balance || 0
       const openingEggs = openStockRows.reduce((s, r) => s + (r.crates || 0) * 30 + (r.pieces || 0), 0)
 
       // Cash received, same definition as the dashboard
-      const cashReceived =
-        flatSales.filter(r => !r.payment_status || r.payment_status === 'cash')
-          .reduce((s, r) => s + ((r.crates || 0) + (r.pieces || 0) / 30) * (r.price_per_crate || 0), 0)
-        + creditRows.reduce((s, r) => s + (r.amount_paid || 0), 0)
-        + debtRows.reduce((s, r) => s + (r.amount || 0), 0)
-        + otherRows.reduce((s, r) => s + (r.amount || 0), 0)
+      const cashReceived = calcCashReceived({
+        sales: flatSales, creditSales: creditRows, debtPayments: debtRows, otherIncome: otherRows,
+      })
 
       // Closing stock: opening stock + produced - sold - domestic
       const totalSoldEggs = flatSales.reduce((s, r) => s + (r.crates || 0) * 30 + (r.pieces || 0), 0)

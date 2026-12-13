@@ -261,7 +261,6 @@ export default function Sales() {
         if (isCredit && salesForm.credit_customer_id && inserted) {
           const totalRevenue = (Number(salesForm.crates) + Number(salesForm.pieces || 0) / 30) * Number(salesForm.price_per_crate)
           const deposit = Number(salesForm.amount_paid_now) || 0
-          const amountOwed = Math.max(totalRevenue - deposit, 0)
           const { data: cs } = await supabase.from('credit_sales').insert({
             date: salesForm.date,
             month_year: toMonthYear(salesForm.date),
@@ -270,7 +269,7 @@ export default function Sales() {
             price_per_crate: Number(salesForm.price_per_crate),
             crates: Number(salesForm.crates),
             pieces: Number(salesForm.pieces),
-            amount_owed: amountOwed,
+            amount_owed: totalRevenue, // full sale value; amount_paid tracks what's been paid
             amount_paid: deposit,
             status: deposit >= totalRevenue ? 'paid' : deposit > 0 ? 'partial' : 'unpaid',
           }).select().single()
