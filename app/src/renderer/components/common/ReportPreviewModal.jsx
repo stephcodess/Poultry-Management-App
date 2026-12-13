@@ -311,7 +311,7 @@ function PreviewSection({ data, monthYear }) {
           <div className={styles.finBox}>
             <div className={styles.finBoxTitle}>Cash Flow</div>
             <StatRow label="Opening Balance" value={formatCurrency(summary.openingBalance)} />
-            <StatRow label="+ Gross Revenue" value={formatCurrency(summary.grossRevenue)} highlight="green" />
+            <StatRow label="+ Cash Received" value={formatCurrency(summary.cashReceived)} highlight="green" />
             <StatRow label="− Expenses" value={formatCurrency(summary.totalExpenses)} highlight="red" />
             <div className={styles.finTotal}>
               <span>Closing Balance</span>

@@ -255,13 +255,13 @@ export function buildMonthlyReportHtml({ summary, production, sales, domestic, e
 
   const {
     opening, totalProduced, closingStockCrates, closingStockPieces,
-    grossRevenue, openingBalance, totalExpenses, closingBalance,
+    grossRevenue, cashReceived, openingBalance, totalExpenses, closingBalance,
     bestSellingSize, avgCratePrice,
   } = summary
 
   const netProfit    = grossRevenue - totalExpenses
   const profitMargin = grossRevenue > 0 ? ((netProfit / grossRevenue) * 100).toFixed(1) : '0.0'
-  const totalCashIn  = openingBalance + grossRevenue
+  const totalCashIn  = openingBalance + cashReceived
 
   // ── Production aggregates ──────────────────────────────────
   const prodByDate = {}
@@ -765,7 +765,7 @@ ${buildPricingHtml({ totalExpenses, grossRevenue, cratesSold: totalCratesSold, l
     <div class="fin-box">
       <div class="fin-box-hdr">💵 Cash Flow Statement</div>
       <div class="fin-row"><span class="fin-lbl">Opening Balance</span><span class="fin-val">${formatCurrency(openingBalance)}</span></div>
-      <div class="fin-row even"><span class="fin-lbl">+ Gross Revenue</span><span class="fin-green">+${formatCurrency(grossRevenue)}</span></div>
+      <div class="fin-row even"><span class="fin-lbl">+ Cash Received</span><span class="fin-green">+${formatCurrency(cashReceived)}</span></div>
       <hr class="fin-divider"/>
       <div class="fin-row"><span class="fin-lbl">Total Cash In</span><span class="fin-val">${formatCurrency(totalCashIn)}</span></div>
       <div class="fin-row even"><span class="fin-lbl">− Operating Expenses</span><span class="fin-red">−${formatCurrency(totalExpenses)}</span></div>
