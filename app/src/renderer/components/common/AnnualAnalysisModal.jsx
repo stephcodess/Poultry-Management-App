@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react'
 import Modal from './Modal'
 import Button from './Button'
 import styles from './AnnualAnalysisModal.module.css'
-import { formatCurrency, formatEggs, formatMonthYear } from '../../utils/format'
+import { formatCurrency, formatEggs, formatCrates, formatMonthYear } from '../../utils/format'
 import { calcPricingInsights } from '../../utils/pricingInsights'
 import dayjs from 'dayjs'
 
@@ -64,7 +64,8 @@ export default function AnnualAnalysisModal({ onClose, onExportPdf, exporting })
     const totalExpenses   = monthlyData.reduce((s, d) => s + d.summary.totalExpenses, 0)
     const netProfit       = grossRevenue - totalExpenses
     const profitMargin    = grossRevenue > 0 ? ((netProfit / grossRevenue) * 100).toFixed(1) : '0.0'
-    const totalCratesSold = monthlyData.reduce((s, d) => s + d.sales.reduce((ss, r) => ss + (r.crates || 0), 0), 0)
+    const totalEggsSold = monthlyData.reduce((s, d) => s + d.sales.reduce((ss, r) => ss + (r.crates || 0) * 30 + (r.pieces || 0), 0), 0)
+    const totalCratesSold = totalEggsSold / 30
     const totalFeedKg     = monthlyData.reduce((s, d) => s + d.feed.reduce((ss, r) => ss + (r.quantity_kg || 0), 0), 0)
     const totalFeedCost   = monthlyData.reduce((s, d) => s + d.feed.reduce((ss, r) => ss + (r.total_cost || 0), 0), 0)
     const totalMortality  = monthlyData.reduce((s, d) => s + d.mortality.reduce((ss, r) => ss + (r.count || 0), 0), 0)
@@ -113,7 +114,7 @@ export default function AnnualAnalysisModal({ onClose, onExportPdf, exporting })
 
     return {
       totalProduced, grossRevenue, totalExpenses, netProfit, profitMargin,
-      totalCratesSold, totalFeedKg, totalFeedCost, totalMortality, totalHealthCost,
+      totalEggsSold, totalCratesSold, totalFeedKg, totalFeedCost, totalMortality, totalHealthCost,
       totalExpTx, totalSalesTx, activeMonths, totalHealthEvents,
       expByCat: Object.entries(expByCat).sort(([, a], [, b]) => b - a),
       bestRevenueMonth, bestProfitMonth, worstMortalityMonth,
@@ -184,7 +185,7 @@ export default function AnnualAnalysisModal({ onClose, onExportPdf, exporting })
                 <div className={styles.summaryCardBody}>
                   <div className={styles.summaryCardValue}>{formatEggs(annualStats.totalProduced)}</div>
                   <div className={styles.summaryCardLabel}>Total Produced</div>
-                  <div className={styles.summaryCardSub}>{annualStats.totalCratesSold} crates sold</div>
+                  <div className={styles.summaryCardSub}>{formatEggs(annualStats.totalEggsSold)} sold</div>
                 </div>
               </div>
 
@@ -255,7 +256,7 @@ export default function AnnualAnalysisModal({ onClose, onExportPdf, exporting })
 
           {/* Secondary metrics */}
           <div className={styles.metricsGrid}>
-            <MetricTile label="Crates Sold"    value={annualStats.totalCratesSold.toLocaleString()} icon="📦" />
+            <MetricTile label="Eggs Sold"      value={formatEggs(annualStats.totalEggsSold)} icon="📦" />
             <MetricTile label="Feed Consumed"  value={`${annualStats.totalFeedKg} kg`}              icon="🌾" />
             {feedStock && <MetricTile label="Feed on Hand" value={`${(feedStock.stockOnHandKg||0).toFixed(1)} kg`} icon="🏪" />}
             <MetricTile label="Flock Removed"  value={`${annualStats.totalMortality} birds`}         icon="📉" />
@@ -417,7 +418,7 @@ function AnnualPricingInsights({ annualStats, monthlyData }) {
   // Per-month pricing history
   const monthPricing = monthlyData
     .map((d, i) => {
-      const crates = d.sales.reduce((s, r) => s + (r.crates || 0), 0)
+      const crates = d.sales.reduce((s, r) => s + (r.crates || 0) * 30 + (r.pieces || 0), 0) / 30
       const rev    = d.summary.grossRevenue
       const exp    = d.summary.totalExpenses
       const avg    = crates > 0 ? rev / crates : 0
@@ -495,7 +496,7 @@ function AnnualPricingInsights({ annualStats, monthlyData }) {
                 {monthPricing.map(m => (
                   <tr key={m.month}>
                     <td>{m.month}</td>
-                    <td className={styles.num}>{m.crates}</td>
+                    <td className={styles.num}>{formatCrates(m.crates)}</td>
                     <td className={styles.num}>{formatCurrency(m.avg)}</td>
                     <td className={styles.num}>{formatCurrency(m.be)}</td>
                     <td className={`${styles.num} ${m.surplus >= 0 ? styles.green : styles.red}`}>

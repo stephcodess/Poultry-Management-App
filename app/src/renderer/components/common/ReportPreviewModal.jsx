@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react'
 import Modal from './Modal'
 import Button from './Button'
 import styles from './ReportPreviewModal.module.css'
-import { formatCurrency, formatEggs, formatMonthYear, formatDate } from '../../utils/format'
+import { formatCurrency, formatEggs, formatCrates, formatMonthYear, formatDate } from '../../utils/format'
 import { calcPricingInsights } from '../../utils/pricingInsights'
 
 export default function ReportPreviewModal({ monthYear, onClose, onExportPdf, exporting }) {
@@ -65,7 +65,8 @@ function PreviewSection({ data, monthYear }) {
   const totalFeedKg    = feed.reduce((s, r) => s + (r.quantity_kg || 0), 0)
   const totalMortality = mortality.reduce((s, r) => s + (r.count || 0), 0)
   const totalDomEggs   = domestic.reduce((s, r) => s + ((r.crates || 0) * 30) + (r.pieces || 0), 0)
-  const totalCratesSold = sales.reduce((s, r) => s + (r.crates || 0), 0)
+  const totalEggsSold = sales.reduce((s, r) => s + (r.crates || 0) * 30 + (r.pieces || 0), 0)
+  const totalCratesSold = totalEggsSold / 30
   const totalHealthCost = health.reduce((s, r) => s + (r.cost || 0), 0)
   const totalRecords   = production.length + sales.length + domestic.length + expenses.length + feed.length + health.length + mortality.length
 
@@ -133,7 +134,7 @@ function PreviewSection({ data, monthYear }) {
             <div className={styles.summaryCardBody}>
               <div className={`${styles.summaryCardValue} ${styles.green}`}>{formatCurrency(summary.grossRevenue)}</div>
               <div className={styles.summaryCardLabel}>Revenue</div>
-              <div className={styles.summaryCardSub}>{totalCratesSold} crates sold</div>
+              <div className={styles.summaryCardSub}>{formatEggs(totalEggsSold)} sold</div>
             </div>
           </div>
 
@@ -216,13 +217,13 @@ function PreviewSection({ data, monthYear }) {
 
       <SectionBlock icon="💰" title="Sales" count={sales.length} unit="transactions">
         <StatRow label="Gross Revenue" value={formatCurrency(summary.grossRevenue)} highlight="green" />
-        <StatRow label="Crates Sold" value={`${totalCratesSold} crates`} />
+        <StatRow label="Eggs Sold" value={formatEggs(totalEggsSold)} />
         <StatRow label="Avg Price / Crate" value={formatCurrency(summary.avgCratePrice)} />
         <StatRow label="Best Selling Size" value={summary.bestSellingSize || '—'} />
         <RecordTable
           headers={['Date', 'Size', 'Crates', 'Revenue', 'Buyer']}
           rows={sales.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(r => [
-            formatDate(r.date), r.egg_size, `${r.crates}c`, formatCurrency(r.total_revenue), r.buyer_name || '—',
+            formatDate(r.date), r.egg_size, `${r.crates}c ${r.pieces || 0}p`, formatCurrency(r.total_revenue), r.buyer_name || '—',
           ])}
         />
       </SectionBlock>
@@ -425,7 +426,7 @@ function PricingInsightsBlock({ totalExpenses, grossRevenue, cratesSold, project
       {p.targets.length > 0 && (
         <>
           <div className={styles.pricingSubTitle}>
-            Target prices for next month — based on {p.cratesSold} projected crates &amp; {formatCurrency(p.totalExpenses)} expenses
+            Target prices for next month — based on {formatCrates(p.cratesSold)} projected crates &amp; {formatCurrency(p.totalExpenses)} expenses
           </div>
           <div className={styles.targetGrid}>
             {p.targets.map(t => (
@@ -444,7 +445,7 @@ function PricingInsightsBlock({ totalExpenses, grossRevenue, cratesSold, project
         <div className={styles.pricingAdvisory}>
           📦 At your current avg price of <strong>{formatCurrency(p.actualAvgPrice)}/crate</strong>, you must sell at least <strong>{p.minCratesAtCurrentPrice} crates</strong> next month to cover all expenses.
           {p.cratesSold < p.minCratesAtCurrentPrice && (
-            <span className={styles.pRed}> This month you sold {p.cratesSold} — <strong>{p.minCratesAtCurrentPrice - p.cratesSold} more crates needed</strong>.</span>
+            <span className={styles.pRed}> This month you sold {formatCrates(p.cratesSold)} — <strong>{Math.ceil(p.minCratesAtCurrentPrice - p.cratesSold)} more crates needed</strong>.</span>
           )}
         </div>
       )}

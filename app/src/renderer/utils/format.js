@@ -16,6 +16,11 @@ export function formatEggs(totalPieces) {
   return `${crates} crates, ${pieces} pcs`
 }
 
+// Fractional crate counts (e.g. monthly averages, pricing maths), max 1 decimal
+export function formatCrates(crates) {
+  return Number((crates || 0).toFixed(1)).toLocaleString()
+}
+
 export function formatDate(dateStr) {
   return dayjs(dateStr).format('DD MMM YYYY')
 }

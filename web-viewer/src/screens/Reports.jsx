@@ -162,8 +162,7 @@ function MonthlyReport() {
       const sizeRev = {}
       flatSales.forEach(r => { sizeRev[r.egg_size] = (sizeRev[r.egg_size] || 0) + ((r.crates || 0) + (r.pieces || 0) / 30) * (r.price_per_crate || 0) })
       const bestSellingSize = Object.entries(sizeRev).sort(([,a],[,b]) => b - a)[0]?.[0] || '—'
-      const totalCrates = flatSales.reduce((s, r) => s + (r.crates || 0), 0)
-      const avgCratePrice = totalCrates > 0 ? grossRevenue / totalCrates : 0
+      const avgCratePrice = totalSoldEggs > 0 ? grossRevenue / (totalSoldEggs / 30) : 0
 
       const summary = {
         opening: { totalEggs: 0 },

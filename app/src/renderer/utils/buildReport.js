@@ -1,4 +1,4 @@
-import { formatCurrency, formatEggs, formatDate, formatMonthYear, LAYER_LABELS } from './format'
+import { formatCurrency, formatEggs, formatCrates, formatDate, formatMonthYear, LAYER_LABELS } from './format'
 import dayjs from 'dayjs'
 
 function esc(str) {
@@ -224,7 +224,7 @@ function buildPricingHtml({ totalExpenses, grossRevenue, cratesSold, projectedCr
   </div>
 
   ${targets.length > 0 ? `
-  <div class="sub-label">Target prices for next period — based on ${proj} projected crates &amp; ${formatCurrency(totalExpenses)} expenses</div>
+  <div class="sub-label">Target prices for next period — based on ${formatCrates(proj)} projected crates &amp; ${formatCurrency(totalExpenses)} expenses</div>
   <table>
     <thead><tr>${th('Target')}${th('Price / Crate', 'num')}${th('Total Revenue Needed', 'num')}${th('vs. This Period', 'num')}</tr></thead>
     <tbody>
@@ -241,7 +241,7 @@ function buildPricingHtml({ totalExpenses, grossRevenue, cratesSold, projectedCr
 
   ${minCrates !== null ? `
   <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:10px 14px;margin-top:10px;font-size:11px;color:#1e3a8a">
-    📦 At your current avg price of <strong>${formatCurrency(actualAvg)}/crate</strong>, you must sell at least <strong>${minCrates} crates</strong> to cover all expenses.${cratesSold < minCrates ? ` This period you sold ${cratesSold} — <strong style="color:#dc2626">${minCrates - cratesSold} more crates needed</strong>.` : ` This period you sold ${cratesSold} — target met ✅`}
+    📦 At your current avg price of <strong>${formatCurrency(actualAvg)}/crate</strong>, you must sell at least <strong>${minCrates} crates</strong> to cover all expenses.${cratesSold < minCrates ? ` This period you sold ${formatCrates(cratesSold)} — <strong style="color:#dc2626">${Math.ceil(minCrates - cratesSold)} more crates needed</strong>.` : ` This period you sold ${formatCrates(cratesSold)} — target met ✅`}
   </div>
   ` : ''}
 </div>`
@@ -281,11 +281,12 @@ export function buildMonthlyReportHtml({ summary, production, sales, domestic, e
   const prodGridCols = Math.min(prodCardCount, 4)
 
   // ── Sales aggregates ──────────────────────────────────────
-  const totalCratesSold = sales.reduce((s, r) => s + (r.crates || 0), 0)
+  const totalEggsSold = sales.reduce((s, r) => s + (r.crates || 0) * 30 + (r.pieces || 0), 0)
+  const totalCratesSold = totalEggsSold / 30
   const salesBySize = {}
   sales.forEach(r => {
-    if (!salesBySize[r.egg_size]) salesBySize[r.egg_size] = { qty: 0, rev: 0 }
-    salesBySize[r.egg_size].qty += r.crates || 0
+    if (!salesBySize[r.egg_size]) salesBySize[r.egg_size] = { eggs: 0, rev: 0 }
+    salesBySize[r.egg_size].eggs += (r.crates || 0) * 30 + (r.pieces || 0)
     salesBySize[r.egg_size].rev += r.total_revenue || 0
   })
 
@@ -299,6 +300,7 @@ export function buildMonthlyReportHtml({ summary, production, sales, domestic, e
 
   // ── Feed aggregates ───────────────────────────────────────
   const totalFeedKg   = feed.reduce((s, r) => s + (r.quantity_kg || 0), 0)
+  const totalFeedCost = feed.reduce((s, r) => s + (r.total_cost || 0), 0)
   const feedByType = {}
   feed.forEach(r => {
     if (!feedByType[r.feed_type]) feedByType[r.feed_type] = { kg: 0 }
@@ -356,7 +358,7 @@ export function buildMonthlyReportHtml({ summary, production, sales, domestic, e
     .sort(([, a], [, b]) => b.rev - a.rev)
     .map(([size, d]) => trow([
       td(esc(size), 'bold'),
-      td(`${d.qty} crates`, 'num'),
+      td(formatEggs(d.eggs), 'num'),
       td(formatCurrency(d.rev), 'num green'),
       td(grossRevenue > 0 ? `${((d.rev / grossRevenue) * 100).toFixed(1)}%` : '0%', 'num'),
     ])).join('')
@@ -499,7 +501,7 @@ export function buildMonthlyReportHtml({ summary, production, sales, domestic, e
   <div class="hero-kpi hgreen">
     <div class="hero-kpi-label">Gross Revenue</div>
     <div class="hero-kpi-value">${formatCurrency(grossRevenue)}</div>
-    <div class="hero-kpi-sub">${totalCratesSold} crates sold</div>
+    <div class="hero-kpi-sub">${formatEggs(totalEggsSold)} sold</div>
   </div>
   <div class="hero-kpi hred">
     <div class="hero-kpi-label">Total Expenses</div>
@@ -548,7 +550,7 @@ export function buildMonthlyReportHtml({ summary, production, sales, domestic, e
   ${sectionHeader('💰', '2. Sales Record', '#16a34a')}
   <div class="stat-grid stat-grid-4">
     ${statCard('Gross Revenue', formatCurrency(grossRevenue), `${sales.length} transactions`, 'sc-green')}
-    ${statCard('Crates Sold', totalCratesSold.toString(), 'This month', '')}
+    ${statCard('Eggs Sold', formatEggs(totalEggsSold), 'This month', '')}
     ${statCard('Best Selling Size', bestSellingSize || '—', '', 'sc-amber')}
     ${statCard('Avg Price / Crate', formatCurrency(avgCratePrice), '', 'sc-blue')}
   </div>
@@ -569,10 +571,10 @@ export function buildMonthlyReportHtml({ summary, production, sales, domestic, e
   ${Object.keys(salesBySize).length > 1 ? `
   <div class="sub-label">Revenue Breakdown by Egg Size</div>
   <table>
-    <thead><tr>${th('Egg Size')}${th('Crates Sold', 'num')}${th('Revenue', 'num')}${th('% of Total', 'num')}</tr></thead>
+    <thead><tr>${th('Egg Size')}${th('Eggs Sold', 'num')}${th('Revenue', 'num')}${th('% of Total', 'num')}</tr></thead>
     <tbody>
       ${salesBySizeRows}
-      ${totalRow([td('TOTAL', 'bold'), td(totalCratesSold + ' crates', 'num'), td(formatCurrency(grossRevenue), 'num green'), td('100%', 'num')])}
+      ${totalRow([td('TOTAL', 'bold'), td(formatEggs(totalEggsSold), 'num'), td(formatCurrency(grossRevenue), 'num green'), td('100%', 'num')])}
     </tbody>
   </table>
   ` : ''}
@@ -781,7 +783,7 @@ ${buildPricingHtml({ totalExpenses, grossRevenue, cratesSold: totalCratesSold, l
       <div class="fin-row"><span class="fin-lbl">Avg Crate Price</span><span class="fin-val">${formatCurrency(avgCratePrice)}</span></div>
       <div class="fin-row even"><span class="fin-lbl">Best Selling Size</span><span class="fin-val">${bestSellingSize || '—'}</span></div>
       <div class="fin-row"><span class="fin-lbl">Total Eggs Produced</span><span class="fin-val">${formatEggs(totalProduced)}</span></div>
-      <div class="fin-row even"><span class="fin-lbl">Crates Sold</span><span class="fin-val">${totalCratesSold} crates</span></div>
+      <div class="fin-row even"><span class="fin-lbl">Eggs Sold</span><span class="fin-val">${formatEggs(totalEggsSold)}</span></div>
       <div class="fin-row"><span class="fin-lbl">Domestic / Gifted</span><span class="fin-val">${formatEggs(totalDomEggs)}</span></div>
       <div class="fin-row even"><span class="fin-lbl">Feed Consumed</span><span class="fin-val">${totalFeedKg} kg</span></div>
       <div class="fin-row"><span class="fin-lbl">Flock Removals</span><span class="${totalMortality > 0 ? 'fin-red' : 'fin-val'}">${totalMortality.toLocaleString()} birds</span></div>
@@ -823,7 +825,8 @@ export function buildAnnualReportHtml({ year, monthlyData, settings, feedStock }
   const totalExpenses   = monthlyData.reduce((s, d) => s + d.summary.totalExpenses, 0)
   const netProfit       = grossRevenue - totalExpenses
   const profitMargin    = grossRevenue > 0 ? ((netProfit / grossRevenue) * 100).toFixed(1) : '0.0'
-  const totalCratesSold = monthlyData.reduce((s, d) => s + d.sales.reduce((ss, r) => ss + (r.crates || 0), 0), 0)
+  const totalEggsSold   = monthlyData.reduce((s, d) => s + d.sales.reduce((ss, r) => ss + (r.crates || 0) * 30 + (r.pieces || 0), 0), 0)
+  const totalCratesSold = totalEggsSold / 30
   const totalFeedKg     = monthlyData.reduce((s, d) => s + d.feed.reduce((ss, r) => ss + (r.quantity_kg || 0), 0), 0)
   const totalFeedCost   = monthlyData.reduce((s, d) => s + d.feed.reduce((ss, r) => ss + (r.total_cost || 0), 0), 0)
   const totalMortality  = monthlyData.reduce((s, d) => s + d.mortality.reduce((ss, r) => ss + (r.count || 0), 0), 0)
@@ -913,7 +916,7 @@ export function buildAnnualReportHtml({ year, monthlyData, settings, feedStock }
   <div class="hero-kpi hblue">
     <div class="hero-kpi-label">Total Production</div>
     <div class="hero-kpi-value">${formatEggs(totalProduced)}</div>
-    <div class="hero-kpi-sub">${totalCratesSold} crates sold</div>
+    <div class="hero-kpi-sub">${formatEggs(totalEggsSold)} sold</div>
   </div>
   <div class="hero-kpi hgreen">
     <div class="hero-kpi-label">Annual Revenue</div>
@@ -952,7 +955,7 @@ export function buildAnnualReportHtml({ year, monthlyData, settings, feedStock }
 <div class="section">
   ${sectionHeader('📊', '2. Key Annual Metrics', '#0891b2')}
   <div class="metrics-grid">
-    <div class="metric-tile"><span class="metric-icon">📦</span><div><div class="metric-val">${totalCratesSold.toLocaleString()}</div><div class="metric-lbl">Crates Sold</div></div></div>
+    <div class="metric-tile"><span class="metric-icon">📦</span><div><div class="metric-val">${formatEggs(totalEggsSold)}</div><div class="metric-lbl">Eggs Sold</div></div></div>
     <div class="metric-tile"><span class="metric-icon">🌾</span><div><div class="metric-val">${totalFeedKg} kg</div><div class="metric-lbl">Feed Received</div></div></div>
     <div class="metric-tile"><span class="metric-icon">💸</span><div><div class="metric-val">${formatCurrency(totalFeedCost)}</div><div class="metric-lbl">Feed Cost</div></div></div>
     <div class="metric-tile"><span class="metric-icon">📉</span><div><div class="metric-val">${totalMortality.toLocaleString()} birds</div><div class="metric-lbl">Flock Removed</div></div></div>
@@ -993,7 +996,7 @@ export function buildAnnualReportHtml({ year, monthlyData, settings, feedStock }
     <div class="fin-box">
       <div class="fin-box-hdr">🏆 Annual Highlights</div>
       <div class="fin-row"><span class="fin-lbl">Total Production</span><span class="fin-val">${formatEggs(totalProduced)}</span></div>
-      <div class="fin-row even"><span class="fin-lbl">Total Crates Sold</span><span class="fin-val">${totalCratesSold.toLocaleString()} crates</span></div>
+      <div class="fin-row even"><span class="fin-lbl">Total Eggs Sold</span><span class="fin-val">${formatEggs(totalEggsSold)}</span></div>
       <div class="fin-row"><span class="fin-lbl">Total Feed Consumed</span><span class="fin-val">${totalFeedKg} kg</span></div>
       <div class="fin-row even"><span class="fin-lbl">Total Flock Removals</span><span class="${totalMortality > 0 ? 'fin-red' : 'fin-val'}">${totalMortality.toLocaleString()} birds</span></div>
       ${bestRevenueMonth ? `<div class="fin-row"><span class="fin-lbl">Best Revenue Month</span><span class="fin-green">${MONTH_LABELS_SHORT[parseInt(bestRevenueMonth.monthYear.slice(5, 7)) - 1]}</span></div>` : ''}

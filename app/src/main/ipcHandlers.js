@@ -842,7 +842,7 @@ function registerDashboardHandlers(ipcMain) {
       SELECT
         SUM(crates * 30 + pieces) AS total_eggs_sold,
         SUM(total_revenue) AS gross_revenue,
-        SUM(crates) AS total_crates_sold
+        SUM(crates + pieces / 30.0) AS total_crates_sold
       FROM sales WHERE month_year = ?
     `).get(monthYear)
 

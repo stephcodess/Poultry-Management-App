@@ -257,8 +257,7 @@ export default function Sales() {
   }
 
   const grossRevenue = summary?.totals?.gross_revenue || 0
-  const totalCrates = summary?.totals?.total_crates || 0
-  const totalPieces = summary?.totals?.total_pieces || 0
+  const totalSoldEggs = (summary?.totals?.total_crates || 0) * 30 + (summary?.totals?.total_pieces || 0)
   const totalDomEggs = domestic.reduce((s, d) => s + (d.crates * 30 + d.pieces), 0)
   const creditSalesCount = sales.filter(s => s.payment_status === 'credit' && s.credit_status !== 'paid').length
   const totalOtherIncome = otherIncomeList.reduce((s, r) => s + (r.amount || 0), 0)
@@ -373,15 +372,9 @@ export default function Sales() {
           </div>
         </div>
         <div className={styles.kpiItem}>
-          <div className={styles.kpiItemValue}>{totalCrates}</div>
-          <div className={styles.kpiItemLabel}>Crates Sold</div>
+          <div className={styles.kpiItemValue}>{formatEggs(totalSoldEggs)}</div>
+          <div className={styles.kpiItemLabel}>Eggs Sold</div>
         </div>
-        {totalPieces > 0 && (
-          <div className={styles.kpiItem}>
-            <div className={styles.kpiItemValue}>{totalPieces}</div>
-            <div className={styles.kpiItemLabel}>Loose Pieces</div>
-          </div>
-        )}
         <div className={styles.kpiItem}>
           <div className={styles.kpiItemValue}>{formatEggs(totalDomEggs)}</div>
           <div className={styles.kpiItemLabel}>Domestic Use</div>
