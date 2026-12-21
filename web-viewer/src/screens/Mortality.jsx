@@ -7,6 +7,7 @@ import Modal from '../components/common/Modal'
 import Button from '../components/common/Button'
 import FormField from '../components/common/FormField'
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts'
+import { linkedIncomeId, stripIncomeTag, incomeTag, newMovementId } from '../utils/livestock'
 import styles from './Mortality.module.css'
 import dayjs from 'dayjs'
 
@@ -86,7 +87,7 @@ export default function Mortality() {
 
   function openEdit(row) {
     setEditRecord(row)
-    setForm({ date: row.date, flock_id: row.flock_id, count: String(row.count || ''), reason: row.reason, notes: row.notes || '' })
+    setForm({ date: row.date, flock_id: row.flock_id, count: String(row.count || ''), reason: row.reason, notes: stripIncomeTag(row.notes) })
     setShowModal(true)
   }
 
@@ -94,17 +95,26 @@ export default function Mortality() {
     e.preventDefault()
     setSaving(true)
     try {
-      const data = { date: form.date, month_year: toMonthYear(form.date), flock_id: Number(form.flock_id), count: Number(form.count), reason: form.reason, notes: form.notes || null }
-      if (editRecord) await supabase.from('flock_movements').update(data).eq('id', editRecord.id)
-      else await supabase.from('flock_movements').insert(data)
+      // Keep the link to a livestock sale when a linked movement is edited
+      const incomeId = editRecord ? linkedIncomeId(editRecord.notes) : null
+      const notes = [form.notes.trim(), incomeId ? incomeTag(incomeId) : ''].filter(Boolean).join(' ') || null
+      const data = { date: form.date, month_year: toMonthYear(form.date), flock_id: Number(form.flock_id), count: Number(form.count), reason: form.reason, notes }
+      const { error } = editRecord
+        ? await supabase.from('flock_movements').update(data).eq('id', editRecord.id)
+        : await supabase.from('flock_movements').insert({ id: newMovementId(), ...data })
+      if (error) { alert('Failed to save: ' + error.message); return }
       setShowModal(false)
       load()
     } finally { setSaving(false) }
   }
 
-  async function handleDelete(id) {
-    if (!confirm('Delete this movement record?')) return
-    await supabase.from('flock_movements').delete().eq('id', id)
+  async function handleDelete(row) {
+    const message = linkedIncomeId(row.notes)
+      ? 'This movement belongs to a livestock sale. Deleting it puts the birds back in the flock, but the sale stays in Other Income. To remove both, delete the sale from Other Income instead.\n\nDelete only the movement?'
+      : 'Delete this movement record?'
+    if (!confirm(message)) return
+    const { error } = await supabase.from('flock_movements').delete().eq('id', row.id)
+    if (error) { alert('Failed to delete: ' + error.message); return }
     load()
   }
 
@@ -213,12 +223,17 @@ export default function Mortality() {
                     {can('write') && (
                       <div style={{ display: 'flex', gap: 6 }}>
                         <Button size="sm" variant="secondary" onClick={() => openEdit(row)}>Edit</Button>
-                        <Button size="sm" variant="danger" onClick={() => handleDelete(row.id)}>Del</Button>
+                        <Button size="sm" variant="danger" onClick={() => handleDelete(row)}>Del</Button>
                       </div>
                     )}
                   </div>
                 </div>
-                {row.notes && <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{row.notes}</div>}
+                {(linkedIncomeId(row.notes) || stripIncomeTag(row.notes)) && (
+                  <div style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>
+                    {linkedIncomeId(row.notes) && <span style={{ fontWeight: 600, color: '#16a34a' }}>From livestock sale (Other Income){stripIncomeTag(row.notes) ? ' · ' : ''}</span>}
+                    {stripIncomeTag(row.notes)}
+                  </div>
+                )}
               </div>
             )
           })

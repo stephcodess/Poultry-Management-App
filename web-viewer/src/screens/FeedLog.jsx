@@ -140,8 +140,11 @@ function FeedTab({ monthYear }) {
     setSaving(true)
     try {
       const data = { date: form.date, month_year: toMonthYear(form.date), flock_id: form.flock_id ? Number(form.flock_id) : null, feed_type: form.feed_type, quantity_kg: Number(form.quantity_kg), notes: form.notes || null }
-      if (editRecord) await supabase.from('feed_log').update(data).eq('id', editRecord.id)
-      else await supabase.from('feed_log').insert(data)
+      // Live table has no DEFAULT on id, so supply one
+      const { error } = editRecord
+        ? await supabase.from('feed_log').update(data).eq('id', editRecord.id)
+        : await supabase.from('feed_log').insert({ id: Date.now(), ...data })
+      if (error) { alert('Failed to save: ' + error.message); return }
       setShowModal(false)
       load()
     } finally { setSaving(false) }

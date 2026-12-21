@@ -11,6 +11,7 @@ import AdvancePayments from './AdvancePayments'
 import Modal from '../components/common/Modal'
 import Button from '../components/common/Button'
 import FormField from '../components/common/FormField'
+import { LIVESTOCK_SALE, linkedIncomeId, saleMovementNotes, liveBirdsByFlock, newMovementId } from '../utils/livestock'
 import styles from './Sales.module.css'
 import dayjs from 'dayjs'
 
@@ -41,6 +42,8 @@ const EMPTY_INCOME_FORM = {
   description: '',
   amount: '',
   payment_method: 'Cash',
+  flock_id: '',
+  birds: '',
 }
 
 function loadIncomeCategories() {
@@ -96,6 +99,7 @@ export default function Sales() {
   const [flocks, setFlocks] = useState([])
   const [customers, setCustomers] = useState([])
   const [otherIncomeList, setOtherIncomeList] = useState([])
+  const [movements, setMovements] = useState([])
   const [advanceData, setAdvanceData] = useState({ advances: [], ready: true })
   const [activeTab, setActiveTab] = useState('sales')
   const [loading, setLoading] = useState(true)
@@ -131,7 +135,7 @@ export default function Sales() {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const [salesRes, domRes, pricesRes, flocksRes, custRes, incomeRes, csRes, advanceRes] = await Promise.all([
+      const [salesRes, domRes, pricesRes, flocksRes, custRes, incomeRes, csRes, advanceRes, movRes] = await Promise.all([
         supabase.from('sales')
           .select('*, flocks(name, color)')
           .eq('month_year', monthYear)
@@ -151,6 +155,7 @@ export default function Sales() {
           .select('id, date, month_year, customer_id, egg_size, crates, pieces, amount_owed, amount_paid, status')
           .eq('month_year', monthYear),
         fetchAdvances(supabase),
+        supabase.from('flock_movements').select('id, flock_id, count, notes'),
       ])
 
       // credit_sale_id is excluded from Supabase sync — match credit_sales to sales
@@ -173,6 +178,7 @@ export default function Sales() {
       setFlocks(flocksRes.data || [])
       setCustomers(custRes.data || [])
       setOtherIncomeList(incomeRes.data || [])
+      setMovements(movRes.data || [])
       setAdvanceData(advanceRes)
     } finally {
       setLoading(false)
@@ -360,6 +366,17 @@ export default function Sales() {
   }
 
   // ── Other Income CRUD ────────────────────────────────────────
+  // A livestock sale also records a 'Sale' flock movement, linked by a tag in its notes
+  const liveBirds = liveBirdsByFlock(flocks, movements)
+  const saleMovementFor = incomeId => movements.find(m => linkedIncomeId(m.notes) === incomeId)
+  const isLivestockSale = incomeForm.category === LIVESTOCK_SALE
+
+  // Birds the selected flock can sell; when editing, the sale's own birds count as available
+  function birdsAvailable(flockId) {
+    const own = editIncome && saleMovementFor(editIncome.id)
+    return (liveBirds[flockId] || 0) + (own && own.flock_id === Number(flockId) ? own.count : 0)
+  }
+
   function openAddIncome() {
     setEditIncome(null)
     setIncomeForm({ ...EMPTY_INCOME_FORM, date: dayjs().format('YYYY-MM-DD') })
@@ -368,7 +385,8 @@ export default function Sales() {
 
   function openEditIncome(row) {
     setEditIncome(row)
-    setIncomeForm({ date: row.date, category: row.category, description: row.description || '', amount: String(row.amount ?? ''), payment_method: row.payment_method || 'Cash' })
+    const mov = saleMovementFor(row.id)
+    setIncomeForm({ date: row.date, category: row.category, description: row.description || '', amount: String(row.amount ?? ''), payment_method: row.payment_method || 'Cash', flock_id: mov ? String(mov.flock_id) : '', birds: mov ? String(mov.count) : '' })
     setShowIncomeModal(true)
   }
 
@@ -377,15 +395,43 @@ export default function Sales() {
     setSaving(true)
     try {
       const data = { date: incomeForm.date, month_year: toMonthYear(incomeForm.date), category: incomeForm.category, description: incomeForm.description || null, amount: Number(incomeForm.amount), payment_method: incomeForm.payment_method }
-      let err
-      if (editIncome) {
-        const res = await supabase.from('other_income').update(data).eq('id', editIncome.id)
-        err = res.error
-      } else {
-        const res = await supabase.from('other_income').insert(data)
-        err = res.error
+      const birds = Number(incomeForm.birds)
+      if (isLivestockSale) {
+        if (!incomeForm.flock_id) { alert('Select which flock the birds were sold from.'); return }
+        if (!Number.isInteger(birds) || birds < 1) { alert('Enter how many birds were sold.'); return }
+        const available = birdsAvailable(incomeForm.flock_id)
+        if (birds > available) { alert(`That flock has only ${available} live bird${available === 1 ? '' : 's'}.`); return }
       }
-      if (err) { alert('Failed to save: ' + err.message); return }
+      const movementData = incomeId => ({
+        date: data.date, month_year: data.month_year, flock_id: Number(incomeForm.flock_id),
+        count: birds, reason: 'Sale', notes: saleMovementNotes(data.description, incomeId),
+      })
+
+      if (editIncome) {
+        const { error } = await supabase.from('other_income').update(data).eq('id', editIncome.id)
+        if (error) { alert('Failed to save: ' + error.message); return }
+        const mov = saleMovementFor(editIncome.id)
+        const movRes = isLivestockSale
+          ? mov
+            ? await supabase.from('flock_movements').update(movementData(editIncome.id)).eq('id', mov.id)
+            : await supabase.from('flock_movements').insert({ id: newMovementId(), ...movementData(editIncome.id) })
+          : mov
+            ? await supabase.from('flock_movements').delete().eq('id', mov.id)
+            : { error: null }
+        if (movRes.error) { alert('The income was saved, but the flock movement was not: ' + movRes.error.message); load(); return }
+      } else {
+        const { data: inserted, error } = await supabase.from('other_income').insert(data).select('id').single()
+        if (error) { alert('Failed to save: ' + error.message); return }
+        if (isLivestockSale) {
+          const { error: movErr } = await supabase.from('flock_movements').insert({ id: newMovementId(), ...movementData(inserted.id) })
+          if (movErr) {
+            // Don't leave a sale whose birds were never taken out of the flock
+            await supabase.from('other_income').delete().eq('id', inserted.id)
+            alert('Failed to record the birds leaving the flock, so the sale was not saved: ' + movErr.message)
+            return
+          }
+        }
+      }
       setShowIncomeModal(false)
       load()
     } finally {
@@ -394,8 +440,17 @@ export default function Sales() {
   }
 
   async function handleDeleteIncome(id) {
-    if (!confirm('Delete this income record?')) return
-    await supabase.from('other_income').delete().eq('id', id)
+    const mov = saleMovementFor(id)
+    const message = mov
+      ? `Delete this livestock sale? Its ${mov.count} bird${mov.count === 1 ? '' : 's'} will go back into the flock count.`
+      : 'Delete this income record?'
+    if (!confirm(message)) return
+    if (mov) {
+      const { error } = await supabase.from('flock_movements').delete().eq('id', mov.id)
+      if (error) { alert('Failed to delete: ' + error.message); return }
+    }
+    const { error } = await supabase.from('other_income').delete().eq('id', id)
+    if (error) alert('Failed to delete: ' + error.message)
     load()
   }
 
@@ -655,7 +710,13 @@ export default function Sales() {
                         )}
                       </div>
                     </div>
-                    {row.description && <div className={styles.saleCardDetails}><span>{row.description}</span></div>}
+                    {(() => {
+                      const mov = saleMovementFor(row.id)
+                      const fk = mov && flocks.find(f => f.id === mov.flock_id)
+                      const birdsText = mov && `${mov.count} bird${mov.count === 1 ? '' : 's'} from ${fk?.name || 'a flock'}`
+                      const text = [birdsText, row.description].filter(Boolean).join(' · ')
+                      return text && <div className={styles.saleCardDetails}><span>{text}</span></div>
+                    })()}
                   </div>
                 ))
               }
@@ -904,6 +965,19 @@ export default function Sales() {
                   </div>
                 )}
               </FormField>
+              {isLivestockSale && (
+                <>
+                  <FormField label="Flock sold from">
+                    <Select value={incomeForm.flock_id} onChange={e => setIncomeForm(f => ({ ...f, flock_id: e.target.value }))} required>
+                      <option value="">— Select flock —</option>
+                      {flocks.map(fk => <option key={fk.id} value={fk.id}>{fk.name} ({birdsAvailable(fk.id)} live)</option>)}
+                    </Select>
+                  </FormField>
+                  <FormField label="Number of birds sold">
+                    <Input type="number" min="1" step="1" max={incomeForm.flock_id ? birdsAvailable(incomeForm.flock_id) : undefined} value={incomeForm.birds} onChange={e => setIncomeForm(f => ({ ...f, birds: e.target.value }))} required />
+                  </FormField>
+                </>
+              )}
               <FormField label="Description">
                 <Input type="text" placeholder="e.g. Loan from bank, sold old cages" value={incomeForm.description} onChange={e => setIncomeForm(f => ({ ...f, description: e.target.value }))} />
               </FormField>

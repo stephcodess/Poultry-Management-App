@@ -119,12 +119,15 @@ export default function Settings() {
 
   async function handleAddFlock() {
     if (!newFlock.name.trim()) return
-    const { data } = await supabase.from('flocks').insert({
+    // Live flocks and egg_prices tables have no DEFAULT on id, so supply one
+    const { data, error } = await supabase.from('flocks').insert({
+      id: Date.now(),
       name: newFlock.name.trim(),
       color: newFlock.color,
       initial_bird_count: Number(newFlock.initial_bird_count) || 0,
       is_active: 1,
     }).select().single()
+    if (error) { alert('Failed to add flock: ' + error.message); return }
     setNewFlock({ name: '', color: FLOCK_COLORS[0], initial_bird_count: '' })
     if (data) setFlocks(prev => [...prev, data])
   }
@@ -142,7 +145,8 @@ export default function Settings() {
 
   async function handleAddPrice() {
     if (!newPrice.size.trim()) return
-    const { data } = await supabase.from('egg_prices').insert({ size: newPrice.size.trim(), price_per_crate: Number(newPrice.price_per_crate) || 0 }).select().single()
+    const { data, error } = await supabase.from('egg_prices').insert({ id: Date.now(), size: newPrice.size.trim(), price_per_crate: Number(newPrice.price_per_crate) || 0 }).select().single()
+    if (error) { alert('Failed to add egg size: ' + error.message); return }
     setNewPrice({ size: '', price_per_crate: '' })
     if (data) setPrices(prev => [...prev, data])
   }

@@ -127,11 +127,14 @@ export default function HealthRecords() {
         flock_id: form.flock_id ? Number(form.flock_id) : null,
         record_type: form.record_type, name: form.name || null,
         dosage: form.dosage || null, administered_by: form.administered_by || null,
-        cost: form.cost ? Number(form.cost) : null,
+        cost: form.cost ? Number(form.cost) : 0,
         next_due_date: form.next_due_date || null, notes: form.notes || null,
       }
-      if (editRecord) await supabase.from('health_records').update(data).eq('id', editRecord.id)
-      else await supabase.from('health_records').insert(data)
+      // Live table has no DEFAULT on id, so supply one
+      const { error } = editRecord
+        ? await supabase.from('health_records').update(data).eq('id', editRecord.id)
+        : await supabase.from('health_records').insert({ id: Date.now(), ...data })
+      if (error) { alert('Failed to save: ' + error.message); return }
       setShowModal(false)
       load()
     } finally { setSaving(false) }
