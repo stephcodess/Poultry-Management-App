@@ -150,10 +150,8 @@ export default function AIChat() {
 
   useEffect(() => {
     window.api.settings.get().then(s => {
-      setHasKey(
-        !!(s.gemini_api_key && s.gemini_api_key.trim()) ||
-        !!(s.openai_api_key && s.openai_api_key.trim())
-      )
+      setHasKey(['groq_api_key', 'grok_api_key', 'gemini_api_key', 'openai_api_key']
+        .some(k => !!(s[k] && String(s[k]).trim())))
     })
   }, [])
 
@@ -243,7 +241,7 @@ export default function AIChat() {
 
         {!hasKey && (
           <div className={styles.noKeyBanner}>
-            ⚠️ No API key. Go to <strong>Settings → AI Assistant</strong> to add a Gemini or OpenAI key.
+            ⚠️ No API key. Go to <strong>Settings → AI Assistant</strong> to add a free Groq key (or Grok, Gemini or OpenAI).
           </div>
         )}
 

@@ -27,6 +27,12 @@ const EXCLUDE_MAP      = Object.fromEntries(TABLES.map(t => [t.name, t.exclude])
 const CONFLICT_MAP     = Object.fromEntries(TABLES.map(t => [t.name, t.conflictKey]))
 const REMOTE_TABLE_MAP = Object.fromEntries(TABLES.map(t => [t.name, t.remoteTable || t.name]))
 
+// Settings that must stay on this computer: API keys and passwords are never
+// sent to Supabase, where anyone with the public anon key could read them.
+const isSecretSetting = key => /(_key|_secret|password|token)$/i.test(String(key || ''))
+const isSecretRow = (tableName, row) => tableName === 'settings' && isSecretSetting(row?.key)
+const withoutSecrets = (tableName, rows) => tableName === 'settings' ? rows.filter(r => !isSecretSetting(r.key)) : rows
+
 function isOnline() {
   return net.isOnline()
 }
@@ -92,7 +98,8 @@ async function pullFromSupabase(db, supabaseUrl, supabaseKey) {
       }
       const rawRows = await res.json()
       if (!Array.isArray(rawRows) || rawRows.length === 0) { counts[name] = 0; continue }
-      const rows = stripColumns(rawRows, exclude)
+      const rows = withoutSecrets(name, stripColumns(rawRows, exclude))
+      if (rows.length === 0) { counts[name] = 0; continue }
 
       const cols = Object.keys(rows[0])
       const placeholders = cols.map(() => '?').join(', ')
@@ -135,7 +142,7 @@ async function pushToSupabase(db, supabaseUrl, supabaseKey) {
     const target = remoteTable || name
     try {
       const rows = db.prepare(`SELECT * FROM ${name}`).all()
-      const cleaned = stripColumns(rows, exclude)
+      const cleaned = withoutSecrets(name, stripColumns(rows, exclude))
       for (let i = 0; i < cleaned.length; i += 500) {
         await upsertChunk(supabaseUrl, target, conflictKey, cleaned.slice(i, i + 500), headers)
       }
@@ -159,6 +166,7 @@ async function pushRecord(db, supabaseUrl, supabaseKey, tableName, operation, pa
   const remoteTable = REMOTE_TABLE_MAP[tableName] || tableName
   const exclude     = EXCLUDE_MAP[tableName] || []
   const cleaned     = stripColumns([payload], exclude)[0]
+  if (isSecretRow(tableName, cleaned)) return { queued: false, skipped: true }
 
   // Queue immediately if offline — no wasted round-trip
   if (!isOnline() || !supabaseUrl || !supabaseKey) {
@@ -199,6 +207,10 @@ async function flushOfflineQueue(db, supabaseUrl, supabaseKey) {
   for (const item of queue) {
     try {
       const payload = JSON.parse(item.payload)
+      if (item.remote_table === 'app_settings' && isSecretSetting(payload?.key)) {
+        db.prepare('DELETE FROM offline_queue WHERE id = ?').run(item.id)
+        continue
+      }
       if (item.operation === 'delete') {
         await deleteRemote(supabaseUrl, item.remote_table, item.conflict_key, payload, headers)
       } else {

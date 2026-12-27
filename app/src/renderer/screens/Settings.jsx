@@ -469,11 +469,25 @@ export default function Settings() {
           iconBg="#f0fdf4"
           iconColor="#16a34a"
           title="AI Assistant"
-          desc="Add API keys for Gemini and/or OpenAI. Use 'Auto' to fall back to the other model when one is unavailable."
+          desc="Groq is free. Add one or more keys; 'Auto' tries each in turn if one is busy. Keys stay on this computer and are never synced."
         />
         <div className={styles.sectionBody}>
           <div className={styles.farmGrid}>
-            <FormField label="Gemini API Key" hint="Free at aistudio.google.com · 1,500 req/day, no credit card">
+            <FormField label="Groq API Key (free)" hint="Free at console.groq.com · no credit card · daily limits apply">
+              <PasswordInput
+                placeholder="Paste Groq key here (starts with gsk_)"
+                value={settings.groq_api_key || ''}
+                onChange={e => setSettings(s => ({ ...s, groq_api_key: e.target.value }))}
+              />
+            </FormField>
+            <FormField label="Grok (xAI) API Key" hint="console.x.ai · paid, free credits only on some plans">
+              <PasswordInput
+                placeholder="Paste Grok key here (starts with xai-)"
+                value={settings.grok_api_key || ''}
+                onChange={e => setSettings(s => ({ ...s, grok_api_key: e.target.value }))}
+              />
+            </FormField>
+            <FormField label="Gemini API Key" hint="Free at aistudio.google.com · no credit card">
               <PasswordInput
                 placeholder="Paste Gemini key here"
                 value={settings.gemini_api_key || ''}
@@ -492,7 +506,9 @@ export default function Settings() {
                 value={settings.ai_model || 'auto'}
                 onChange={e => setSettings(s => ({ ...s, ai_model: e.target.value }))}
               >
-                <option value="auto">Auto (try Gemini first, fall back to OpenAI)</option>
+                <option value="auto">Auto (Groq, then Gemini, Grok, OpenAI)</option>
+                <option value="groq">Groq only (free)</option>
+                <option value="grok">Grok only</option>
                 <option value="gemini">Gemini only</option>
                 <option value="openai">OpenAI only</option>
               </Select>

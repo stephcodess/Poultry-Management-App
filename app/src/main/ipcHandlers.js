@@ -959,6 +959,22 @@ function registerDashboardHandlers(ipcMain) {
     ].map(r => r.month_year)
     return [...new Set(months)].sort().reverse()
   })
+
+  // Yearly income (value of eggs sold) and expenses, one row per month
+  ipcMain.handle('reports:incomeExpenditure', (_, year) => {
+    const db = getDb()
+    const from = `${year}-01`, to = `${year}-12`
+    const income = db.prepare(
+      'SELECT month_year, SUM(total_revenue) AS total FROM sales WHERE month_year BETWEEN ? AND ? GROUP BY month_year'
+    ).all(from, to)
+    const expenses = db.prepare(
+      'SELECT month_year, SUM(amount) AS total FROM expenses WHERE month_year BETWEEN ? AND ? GROUP BY month_year'
+    ).all(from, to)
+    const byMonth = {}
+    for (const r of income) (byMonth[r.month_year] ||= { month_year: r.month_year, income: 0, expenses: 0 }).income = r.total || 0
+    for (const r of expenses) (byMonth[r.month_year] ||= { month_year: r.month_year, income: 0, expenses: 0 }).expenses = r.total || 0
+    return Object.values(byMonth).sort((a, b) => a.month_year.localeCompare(b.month_year))
+  })
 }
 
 // ─── FLOCK MOVEMENTS ──────────────────────────────────────────────────────────
@@ -1405,19 +1421,72 @@ async function callOpenAI(apiKey, systemPrompt, messages) {
   return { success: true, reply: text, model: 'OpenAI' }
 }
 
+// Groq and xAI Grok both speak the OpenAI chat-completions format
+const OPENAI_COMPATIBLE = {
+  groq: { label: 'Groq', base: 'https://api.groq.com/openai/v1', defaultModel: 'llama-3.3-70b-versatile' },
+  grok: { label: 'Grok', base: 'https://api.x.ai/v1', defaultModel: null },
+}
+const modelCache = {}
+
+// Pick a model from the provider's own list when none is set, so a renamed
+// or retired model name doesn't break the assistant
+async function resolveModel(provider, apiKey, chosen) {
+  if (chosen) return chosen
+  const cfg = OPENAI_COMPATIBLE[provider]
+  if (modelCache[provider]) return modelCache[provider]
+  try {
+    const res = await fetch(`${cfg.base}/models`, { headers: { Authorization: `Bearer ${apiKey}` } })
+    if (res.ok) {
+      const ids = ((await res.json())?.data || []).map(m => m.id).filter(Boolean)
+      const text = ids.filter(id => !/image|vision|imagine|whisper|tts|guard|embed/i.test(id))
+      const pick = (cfg.defaultModel && text.includes(cfg.defaultModel) && cfg.defaultModel)
+        || text.find(id => /fast|mini/i.test(id)) || text[0]
+      if (pick) return (modelCache[provider] = pick)
+    }
+  } catch { /* fall through to the default */ }
+  return cfg.defaultModel || 'grok-3-mini'
+}
+
+async function callOpenAICompatible(provider, apiKey, model, systemPrompt, messages) {
+  const cfg = OPENAI_COMPATIBLE[provider]
+  const useModel = await resolveModel(provider, apiKey, model)
+  const chatMessages = [
+    { role: 'system', content: systemPrompt },
+    ...messages.map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content }))
+  ]
+  const response = await fetch(`${cfg.base}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
+    body: JSON.stringify({ model: useModel, messages: chatMessages, max_tokens: 1024 })
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    const status = response.status
+    const msg = err?.error?.message || err?.error || `${cfg.label} API error: ${status}`
+    if (status === 404 || /model/i.test(String(msg))) delete modelCache[provider]
+    return { error: true, retryable: status === 429 || status >= 500, message: String(msg) }
+  }
+  const data = await response.json()
+  const text = data?.choices?.[0]?.message?.content
+  if (!text) return { error: true, retryable: false, message: `No response from ${cfg.label}.` }
+  return { success: true, reply: text, model: cfg.label }
+}
+
 function registerAIHandlers(ipcMain) {
   ipcMain.handle('ai:chat', async (_, { messages }) => {
     const db = getDb()
 
-    const geminiKeyRow = db.prepare("SELECT value FROM settings WHERE key = 'gemini_api_key'").get()
-    const openaiKeyRow = db.prepare("SELECT value FROM settings WHERE key = 'openai_api_key'").get()
-    const modelPrefRow = db.prepare("SELECT value FROM settings WHERE key = 'ai_model'").get()
-    const geminiKey = geminiKeyRow?.value?.trim() || ''
-    const openaiKey = openaiKeyRow?.value?.trim() || ''
-    const modelPref = modelPrefRow?.value || 'auto'
+    const setting = key => (db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value || '').trim()
+    const keys = {
+      groq: setting('groq_api_key'),
+      gemini: setting('gemini_api_key'),
+      grok: setting('grok_api_key'),
+      openai: setting('openai_api_key'),
+    }
+    const modelPref = setting('ai_model') || 'auto'
 
-    if (!geminiKey && !openaiKey) {
-      return { error: 'no_key', message: 'No API key configured. Go to Settings → AI Assistant to add a Gemini or OpenAI key.' }
+    if (!Object.values(keys).some(Boolean)) {
+      return { error: 'no_key', message: 'No API key configured. Go to Settings → AI Assistant and add a Groq key (free) or another provider.' }
     }
 
     // ── All-time data ──────────────────────────────────────────────
@@ -1533,35 +1602,28 @@ Formatting rules:
 - Do NOT use horizontal rules (--- or ***)
 - Do NOT use tables`
 
-    // Determine call order based on preference
-    const useGeminiFirst = modelPref === 'gemini' || (modelPref === 'auto' && !!geminiKey)
-    const useOpenAIFirst = modelPref === 'openai' || (modelPref === 'auto' && !geminiKey && !!openaiKey)
+    // Auto tries every provider that has a key, free ones first
+    const order = modelPref === 'auto' ? ['groq', 'gemini', 'grok', 'openai'] : [modelPref]
+    const call = {
+      groq: () => callOpenAICompatible('groq', keys.groq, setting('groq_model'), systemPrompt, messages),
+      grok: () => callOpenAICompatible('grok', keys.grok, setting('grok_model'), systemPrompt, messages),
+      gemini: () => callGemini(keys.gemini, systemPrompt, messages),
+      openai: () => callOpenAI(keys.openai, systemPrompt, messages),
+    }
+    const labels = { groq: 'Groq', grok: 'Grok', gemini: 'Gemini', openai: 'OpenAI' }
 
     try {
-      if (useGeminiFirst && geminiKey) {
-        const result = await callGemini(geminiKey, systemPrompt, messages)
-        if (result.success) return { success: true, reply: result.reply, model: 'Gemini' }
-        // Fall back to OpenAI if retryable (rate-limited/overloaded) and key exists
-        if (result.retryable && openaiKey && modelPref !== 'gemini') {
-          const fallback = await callOpenAI(openaiKey, systemPrompt, messages)
-          if (fallback.success) return { success: true, reply: fallback.reply, model: 'OpenAI (fallback)' }
-          return { error: 'api_error', message: `Gemini: ${result.message} · OpenAI: ${fallback.message}` }
+      const failures = []
+      for (const provider of order) {
+        if (!keys[provider] || !call[provider]) continue
+        const result = await call[provider]()
+        if (result.success) {
+          return { success: true, reply: result.reply, model: failures.length ? `${result.model} (fallback)` : result.model }
         }
-        return { error: 'api_error', message: result.message }
+        failures.push(`${labels[provider]}: ${result.message}`)
       }
-
-      if ((useOpenAIFirst || modelPref === 'openai') && openaiKey) {
-        const result = await callOpenAI(openaiKey, systemPrompt, messages)
-        if (result.success) return { success: true, reply: result.reply, model: 'OpenAI' }
-        if (result.retryable && geminiKey && modelPref !== 'openai') {
-          const fallback = await callGemini(geminiKey, systemPrompt, messages)
-          if (fallback.success) return { success: true, reply: fallback.reply, model: 'Gemini (fallback)' }
-          return { error: 'api_error', message: `OpenAI: ${result.message} · Gemini: ${fallback.message}` }
-        }
-        return { error: 'api_error', message: result.message }
-      }
-
-      return { error: 'no_key', message: 'No API key available for the selected model.' }
+      if (!failures.length) return { error: 'no_key', message: 'No API key saved for the selected AI provider.' }
+      return { error: 'api_error', message: failures.join(' · ') }
     } catch (err) {
       return { error: 'network_error', message: 'Could not reach AI service. Check your internet connection.' }
     }
