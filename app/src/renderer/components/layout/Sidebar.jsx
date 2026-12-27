@@ -15,6 +15,8 @@ const NAV_ITEMS = [
   { to: '/mortality',  label: 'Flock Movement',  icon: '🐓', tour: 'nav-mortality'  },
   { to: '/feed',       label: 'Feed Log',        icon: '🌾', tour: 'nav-feed'       },
   { to: '/health',     label: 'Health Records',  icon: '🏥', tour: 'nav-health'     },
+  { divider: true, label: 'REPORTS' },
+  { to: '/income-expenditure', label: 'Income & Expenditure', icon: '📊', tour: 'nav-income-expenditure' },
   { divider: true, label: 'SYSTEM' },
   { to: '/settings',   label: 'Settings',        icon: '⚙',  tour: 'nav-settings'  },
 ]

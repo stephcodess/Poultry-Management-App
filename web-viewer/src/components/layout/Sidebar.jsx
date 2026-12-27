@@ -17,6 +17,8 @@ const NAV_ITEMS = [
   { to: '/health',     label: 'Health Records',  icon: '🏥' },
   { divider: true, label: 'REPORTS' },
   { to: '/reports',    label: 'Control Record',  icon: '📄' },
+  { to: '/income-expenditure', label: 'Income & Expenditure', icon: '📊' },
+  { to: '/cost-per-crate', label: 'Cost per Crate', icon: '🧮' },
 ]
 
 const ROLE_COLORS = {

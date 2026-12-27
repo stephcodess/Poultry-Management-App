@@ -18,6 +18,7 @@ const TITLES = {
   '/mortality': 'Flock Movement',
   '/feed': 'Feed Log',
   '/health': 'Health Records',
+  '/income-expenditure': 'Income & Expenditure',
   '/settings': 'Settings',
   '/users': 'User Management',
   '/activity': 'Activity Log',

@@ -16,6 +16,7 @@ import ActivityLog from './screens/auth/ActivityLog'
 import Profile from './screens/auth/Profile'
 import LoginScreen from './screens/auth/LoginScreen'
 import Debtors from './screens/Debtors'
+import IncomeExpenditure from './screens/IncomeExpenditure'
 import { MonthProvider } from './utils/MonthContext'
 import { AuthProvider, useAuth } from './utils/AuthContext'
 import styles from './App.module.css'
@@ -74,6 +75,7 @@ function AppContent() {
           <Route path="/mortality" element={<Mortality />} />
           <Route path="/feed" element={<FeedLog />} />
           <Route path="/health" element={<HealthRecords />} />
+          <Route path="/income-expenditure" element={<IncomeExpenditure />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/users" element={<UserManagement />} />
           <Route path="/activity" element={<ActivityLog />} />

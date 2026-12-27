@@ -85,6 +85,11 @@ contextBridge.exposeInMainWorld('api', {
     getMonths: () => invoke('dashboard:getMonths'),
   },
 
+  // Reports
+  reports: {
+    incomeExpenditure: (year) => invoke('reports:incomeExpenditure', year),
+  },
+
   // Mortality
   mortality: {
     getAll: (monthYear) => invoke('mortality:getAll', monthYear),

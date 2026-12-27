@@ -18,6 +18,8 @@ const TITLES = {
   '/settings': 'Settings',
   '/staff': 'Staff & Access',
   '/reports': 'Control Record',
+  '/income-expenditure': 'Income & Expenditure',
+  '/cost-per-crate': 'Cost per Crate',
 }
 
 export default function Header({ onMenuToggle }) {
