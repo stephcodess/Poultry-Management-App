@@ -236,31 +236,13 @@
   .calcCol { position: static; }
 }
 
-.staffRow {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin: -4px 0 16px;
-}
 
-.staffInput {
-  border: 1.5px solid #d1d5db;
-  border-radius: 8px;
-  padding: 7px 10px;
-  font-size: 14px;
-  font-family: inherit;
-  min-width: 240px;
-}
 
 .hint {
   font-size: 12px;
   color: #6b7280;
 }
 
-@media print {
-  .staffRow { display: none; }
-}
 
 .sourceBar {
   display: flex;
@@ -323,3 +305,13 @@
 }
 
 .warn { color: #b45309; font-weight: 600; }
+
+
+
+
+
+
+
+
+
+

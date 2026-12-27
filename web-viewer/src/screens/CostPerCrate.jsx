@@ -13,8 +13,7 @@ export default function CostPerCrate() {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [flockIds, setFlockIds] = useState(null)
-  const [staffText, setStaffText] = useState('')
-  const [staffSaved, setStaffSaved] = useState('')
+  const [staffSaved, setStaffSaved] = useState('')   // staff list, managed from the Expenses form
   const [savedList, setSavedList] = useState(null)   // the farm's own cost list for this month + flocks
   const [useRecorded, setUseRecorded] = useState(false)
   const [draft, setDraft] = useState(null)           // list being edited
@@ -43,8 +42,7 @@ export default function CostPerCrate() {
         bagKg: Number(bag.data?.value) || 25,
         users: users.data || [],
       })
-      const names = parseStaffNames(staff.data?.value).join(', ')
-      setStaffText(names); setStaffSaved(names)
+      setStaffSaved(parseStaffNames(staff.data?.value).join(', '))
       setFlockIds(ids => ids ?? flocks.filter(f => producing.has(f.id)).map(f => f.id))
     }).catch(e => { if (!cancelled) setError(e.message || 'Could not load the figures.') })
     return () => { cancelled = true }
@@ -92,12 +90,6 @@ export default function CostPerCrate() {
     setSavedList(null); setDraft(null)
   }
 
-  async function saveStaffNames() {
-    const value = parseStaffNames(staffText).join(', ')
-    const { error } = await supabase.from('app_settings').upsert({ key: 'staff_names', value }, { onConflict: 'key' })
-    if (error) { alert('Could not save the staff list: ' + error.message); return }
-    setStaffText(value); setStaffSaved(value)
-  }
 
   function toggle(id) {
     setFlockIds(ids => ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id])
@@ -122,13 +114,6 @@ export default function CostPerCrate() {
           ))}
         </div>
         <button type="button" className={s.printBtn} onClick={() => window.print()}>Print</button>
-      </div>
-      <div className={s.staffRow}>
-        <label htmlFor="staff-names" className={s.pickerLabel}>Staff</label>
-        <input id="staff-names" className={s.staffInput} value={staffText} onChange={e => setStaffText(e.target.value)}
-          placeholder="Roheemat, Mummy Mary" onKeyDown={e => e.key === 'Enter' && saveStaffNames()} />
-        {staffText !== staffSaved && <button type="button" className={s.printBtn} style={{ marginLeft: 0 }} onClick={saveStaffNames}>Save</button>}
-        <span className={s.hint}>Names separated by commas. Expenses that mention them count as staff costs.</span>
       </div>
 
       {error && <div className={s.error}>{error}</div>}
