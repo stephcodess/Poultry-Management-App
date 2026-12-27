@@ -35,4 +35,7 @@ ALTER TABLE health_records ADD COLUMN IF NOT EXISTS percent_used NUMERIC;
 -- 3. An expense can be charged to one flock (empty = shared by all flocks)
 ALTER TABLE expenses ADD COLUMN IF NOT EXISTS flock_id BIGINT REFERENCES flocks(id) ON DELETE SET NULL;
 
+-- 4. The staff member a salary, IOU or bonus is paid to (from the farm's staff list)
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS staff_name TEXT;
+
 NOTIFY pgrst, 'reload schema';

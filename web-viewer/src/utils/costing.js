@@ -36,6 +36,7 @@ export function parseStaffNames(value) {
 
 // Which staff member an expense is for, or null if it isn't staff pay
 function staffFor(e, staffNames, staffById) {
+  if (e.staff_name) return e.staff_name
   const desc = String(e.description || '').toLowerCase()
   const words = desc.split(/[^a-z']+/).filter(Boolean)
   for (const name of staffNames) {

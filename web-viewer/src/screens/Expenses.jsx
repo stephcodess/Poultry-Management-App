@@ -12,6 +12,7 @@ import FormField from '../components/common/FormField'
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts'
 import { fetchAdvanceCash } from '../utils/advances'
 import { calcCashReceived, resolveOpeningBalance, isAutoBalance, CREDIT_CASH_COLUMNS } from '../utils/balance'
+import { parseStaffNames } from '../utils/costing'
 import styles from './Expenses.module.css'
 import dayjs from 'dayjs'
 
@@ -43,6 +44,7 @@ const EMPTY_FORM = {
   bags: '',
   supplier: '',
   staff_id: '',
+  staff_name: '',
   flock_id: '',
 }
 
@@ -88,6 +90,7 @@ export default function Expenses() {
   const [balance, setBalance] = useState(null)
   const [cashReceived, setCashReceived] = useState(0)
   const [staffList, setStaffList] = useState([])
+  const [workers, setWorkers] = useState([])
   const [flocks, setFlocks] = useState([])
   const [loading, setLoading] = useState(true)
 
@@ -112,7 +115,7 @@ export default function Expenses() {
     setLoading(true)
     try {
       const [expRes, salesRes, dpRes, staffRes, cfgRes,
-             csRes, otherRes, balRecord, advances, flockRes] = await Promise.all([
+             csRes, otherRes, balRecord, advances, flockRes, workersRes] = await Promise.all([
         supabase.from('expenses').select('*').eq('month_year', monthYear).order('date', { ascending: false }),
         supabase.from('sales').select('payment_status, crates, pieces, price_per_crate').eq('month_year', monthYear),
         supabase.from('debt_payments').select('amount').eq('month_year', monthYear),
@@ -127,6 +130,7 @@ export default function Expenses() {
         }),
         fetchAdvanceCash(supabase, monthYear),
         supabase.from('flocks').select('id, name').neq('is_active', 0).order('name'),
+        supabase.from('app_settings').select('value').eq('key', 'staff_names').maybeSingle(),
       ])
       setRecords(expRes.data || [])
       setCashReceived(calcCashReceived({
@@ -136,6 +140,7 @@ export default function Expenses() {
       setBalance(balRecord)
       setStaffList(staffRes.data || [])
       setFlocks(flockRes.data || [])
+      setWorkers(parseStaffNames(workersRes.data?.value))
       if (cfgRes.data?.value) setBagKg(Number(cfgRes.data.value) || 25)
     } finally {
       setLoading(false)
@@ -159,6 +164,20 @@ export default function Expenses() {
   const pieData = Object.entries(byCategory).map(([name, value]) => ({ name, value }))
 
   const staffMap = Object.fromEntries(staffList.map(s => [s.id, s]))
+
+  // Add a worker to the farm's staff list (shared with Cost per Crate)
+  async function addWorker() {
+    const name = (prompt('Name of the new staff member') || '').trim()
+    if (!name) return
+    const exists = workers.find(w => w.toLowerCase() === name.toLowerCase())
+    if (!exists) {
+      const next = [...workers, name]
+      const { error } = await supabase.from('app_settings').upsert({ key: 'staff_names', value: next.join(', ') }, { onConflict: 'key' })
+      if (error) { alert('Could not add the staff member: ' + error.message); return }
+      setWorkers(next)
+    }
+    setForm(f => ({ ...f, staff_name: exists || name }))
+  }
   const isStaffCategory = cat => STAFF_EXPENSE_CATEGORIES.includes(cat)
 
   // ── CRUD ─────────────────────────────────────────────────────
@@ -178,6 +197,7 @@ export default function Expenses() {
       bags: row.bags != null ? String(row.bags) : '',
       supplier: row.supplier || '',
       staff_id: row.staff_id ? String(row.staff_id) : '',
+      staff_name: row.staff_name || (row.staff_id ? staffMap[row.staff_id]?.name || '' : ''),
       flock_id: row.flock_id ? String(row.flock_id) : '',
     })
     setShowModal(true)
@@ -200,8 +220,12 @@ export default function Expenses() {
         quantity_kg: isFeed && form.quantity_kg ? Number(form.quantity_kg) : null,
         bags: isFeed && form.bags ? Number(form.bags) : null,
         supplier: isFeed ? form.supplier || null : null,
+        // Keep an older login-based staff link when editing; new entries use the staff name
         staff_id: needsStaff && form.staff_id ? Number(form.staff_id) : null,
       }
+      if (needsStaff && !form.staff_name) { alert('Select the staff member who receives this payment.'); return }
+      // staff_name only exists once supabase-flock-costing.sql has been run, so only send it when used
+      if ((needsStaff && form.staff_name) || (editRecord && 'staff_name' in editRecord)) data.staff_name = needsStaff ? form.staff_name || null : null
       // flock_id only exists once supabase-flock-costing.sql has been run, so only send it when used
       if (form.flock_id || (editRecord && 'flock_id' in editRecord)) data.flock_id = form.flock_id ? Number(form.flock_id) : null
       const { error } = editRecord
@@ -362,7 +386,7 @@ export default function Expenses() {
                     <span className={styles.catBadge} style={{ background: catColor + '1a', color: catColor }}>{row.category}</span>
                     <span className={styles.expDate}>{formatDate(row.date)}</span>
                     <span className={styles.payBadge}>{row.payment_method || 'Cash'}</span>
-                    {staff && <span className={styles.staffBadge}>{staff.name}</span>}
+                    {(row.staff_name || staff) && <span className={styles.staffBadge}>{row.staff_name || staff.name}</span>}
                   </div>
                   <div className={styles.expCardRight}>
                     <span className={styles.amountCell}>{formatCurrency(row.amount)}</span>
@@ -425,12 +449,13 @@ export default function Expenses() {
                 </Sel>
               </FormField>
               {isStaffCategory(form.category) && (
-                <FormField label="Staff Member" hint="Select the staff this expense is for">
-                  <Sel value={form.staff_id} onChange={e => setForm(f => ({ ...f, staff_id: e.target.value }))}>
+                <FormField label="Paid to (staff)" hint="Who receives this salary, IOU or bonus">
+                  <Sel value={form.staff_name} onChange={e => e.target.value === '__new__' ? addWorker() : setForm(f => ({ ...f, staff_name: e.target.value }))}>
                     <option value="">— Select staff —</option>
-                    {staffList.filter(s => s.is_active).map(s => (
-                      <option key={s.id} value={String(s.id)}>{s.name}{s.position ? ` (${s.position})` : ''}</option>
+                    {[...new Set([...workers, ...(form.staff_name ? [form.staff_name] : [])])].map(name => (
+                      <option key={name} value={name}>{name}</option>
                     ))}
+                    <option value="__new__">＋ Add new staff…</option>
                   </Sel>
                 </FormField>
               )}
