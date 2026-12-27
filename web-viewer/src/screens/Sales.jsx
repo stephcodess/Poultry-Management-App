@@ -981,13 +981,13 @@ export default function Sales() {
               <FormField label="Description">
                 <Input type="text" placeholder="e.g. Loan from bank, sold old cages" value={incomeForm.description} onChange={e => setIncomeForm(f => ({ ...f, description: e.target.value }))} />
               </FormField>
+              <FormField label="Amount (₦)">
+                <Input type="number" min="0" step="0.01" value={incomeForm.amount} onChange={e => setIncomeForm(f => ({ ...f, amount: e.target.value }))} required />
+              </FormField>
               <FormField label="Payment Method">
                 <Select value={incomeForm.payment_method} onChange={e => setIncomeForm(f => ({ ...f, payment_method: e.target.value }))}>
                   {PAYMENT_METHODS.map(m => <option key={m} value={m}>{m}</option>)}
                 </Select>
-              </FormField>
-              <FormField label="Amount (₦)">
-                <Input type="number" min="0" step="0.01" value={incomeForm.amount} onChange={e => setIncomeForm(f => ({ ...f, amount: e.target.value }))} required />
               </FormField>
             </div>
           </form>

@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react'
 import { supabase } from '../supabaseClient'
 import { useMonth } from '../utils/MonthContext'
 import { useAuth } from '../utils/AuthContext'
-import { formatDate, toMonthYear } from '../utils/format'
+import { formatDate, formatCurrency, toMonthYear } from '../utils/format'
 import Modal from '../components/common/Modal'
 import Button from '../components/common/Button'
 import FormField from '../components/common/FormField'
@@ -15,7 +15,7 @@ function loadFeedTypes() {
 }
 function saveFeedTypes(types) { localStorage.setItem('feedTypes', JSON.stringify(types)) }
 
-const EMPTY_FEED = { date: dayjs().format('YYYY-MM-DD'), flock_id: '', feed_type: '', quantity_kg: '', notes: '' }
+const EMPTY_FEED = { date: dayjs().format('YYYY-MM-DD'), flock_id: '', feed_type: '', quantity_kg: '', price_per_bag: '', notes: '' }
 const EMPTY_WATER = { date: dayjs().format('YYYY-MM-DD'), flock_id: '', litres: '', notes: '' }
 
 function Input({ type = 'text', value, onChange, ...props }) {
@@ -122,6 +122,7 @@ function FeedTab({ monthYear }) {
   useEffect(() => { load() }, [load])
 
   const totalKg = records.reduce((s, r) => s + (r.quantity_kg || 0), 0)
+  const totalFeedCost = records.reduce((s, r) => s + (r.quantity_kg || 0) * (r.cost_per_kg || 0), 0)
 
   function openAdd() {
     setEditRecord(null)
@@ -131,7 +132,7 @@ function FeedTab({ monthYear }) {
 
   function openEdit(row) {
     setEditRecord(row)
-    setForm({ date: row.date, flock_id: row.flock_id || '', feed_type: row.feed_type || '', quantity_kg: String(row.quantity_kg || ''), notes: row.notes || '' })
+    setForm({ date: row.date, flock_id: row.flock_id || '', feed_type: row.feed_type || '', quantity_kg: String(row.quantity_kg || ''), price_per_bag: row.cost_per_kg ? String(Math.round(row.cost_per_kg * bagKg)) : '', notes: row.notes || '' })
     setShowModal(true)
   }
 
@@ -139,7 +140,7 @@ function FeedTab({ monthYear }) {
     e.preventDefault()
     setSaving(true)
     try {
-      const data = { date: form.date, month_year: toMonthYear(form.date), flock_id: form.flock_id ? Number(form.flock_id) : null, feed_type: form.feed_type, quantity_kg: Number(form.quantity_kg), notes: form.notes || null }
+      const data = { date: form.date, month_year: toMonthYear(form.date), flock_id: form.flock_id ? Number(form.flock_id) : null, feed_type: form.feed_type, quantity_kg: Number(form.quantity_kg), cost_per_kg: form.price_per_bag ? Number(form.price_per_bag) / bagKg : 0, notes: form.notes || null }
       // Live table has no DEFAULT on id, so supply one
       const { error } = editRecord
         ? await supabase.from('feed_log').update(data).eq('id', editRecord.id)
@@ -171,6 +172,11 @@ function FeedTab({ monthYear }) {
           <div className={styles.statValue}>{totalKg.toFixed(1)} kg</div>
           <div className={styles.statSub}>{records.length} records · {(totalKg / bagKg).toFixed(1)} bags</div>
         </div>
+        <div className={styles.statCard}>
+          <div className={styles.statLabel}>Feed Cost</div>
+          <div className={styles.statValue}>{formatCurrency(totalFeedCost)}</div>
+          <div className={styles.statSub}>from the price per bag entered</div>
+        </div>
       </div>
 
       <StockPanel byType={stockByType} />
@@ -195,6 +201,11 @@ function FeedTab({ monthYear }) {
                   </div>
                   <div className={styles.recordCardRight}>
                     <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--color-text)' }}>{row.quantity_kg} kg</span>
+                    {row.cost_per_kg > 0 && (
+                      <span style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>
+                        {(row.quantity_kg / bagKg).toFixed(1)} bags @ {formatCurrency(row.cost_per_kg * bagKg)} = <strong style={{ color: 'var(--color-text)' }}>{formatCurrency(row.quantity_kg * row.cost_per_kg)}</strong>
+                      </span>
+                    )}
                     {can('write') && (
                       <div style={{ display: 'flex', gap: 6 }}>
                         <Button size="sm" variant="secondary" onClick={() => openEdit(row)}>Edit</Button>
@@ -256,8 +267,14 @@ function FeedTab({ monthYear }) {
                   </div>
                 )}
               </FormField>
+              <FormField label={`Bags (${bagKg} kg each)`}>
+                <Input type="number" min="0" step="0.5" value={form.quantity_kg ? String(Number(form.quantity_kg) / bagKg) : ''} onChange={e => setForm(f => ({ ...f, quantity_kg: e.target.value === '' ? '' : String(Number(e.target.value) * bagKg) }))} />
+              </FormField>
               <FormField label="Quantity (kg)">
                 <Input type="number" min="0" step="0.1" value={form.quantity_kg} onChange={e => setForm(f => ({ ...f, quantity_kg: e.target.value }))} required />
+              </FormField>
+              <FormField label="Price per bag (₦)" hint="Used to work out the feed cost per flock">
+                <Input type="number" min="0" step="1" value={form.price_per_bag} onChange={e => setForm(f => ({ ...f, price_per_bag: e.target.value }))} placeholder="e.g. 14400" />
               </FormField>
             </div>
             <FormField label="Notes">

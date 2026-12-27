@@ -43,6 +43,7 @@ const EMPTY_FORM = {
   bags: '',
   supplier: '',
   staff_id: '',
+  flock_id: '',
 }
 
 function Input({ type = 'text', value, onChange, ...props }) {
@@ -87,6 +88,7 @@ export default function Expenses() {
   const [balance, setBalance] = useState(null)
   const [cashReceived, setCashReceived] = useState(0)
   const [staffList, setStaffList] = useState([])
+  const [flocks, setFlocks] = useState([])
   const [loading, setLoading] = useState(true)
 
   const [showModal, setShowModal] = useState(false)
@@ -110,7 +112,7 @@ export default function Expenses() {
     setLoading(true)
     try {
       const [expRes, salesRes, dpRes, staffRes, cfgRes,
-             csRes, otherRes, balRecord, advances] = await Promise.all([
+             csRes, otherRes, balRecord, advances, flockRes] = await Promise.all([
         supabase.from('expenses').select('*').eq('month_year', monthYear).order('date', { ascending: false }),
         supabase.from('sales').select('payment_status, crates, pieces, price_per_crate').eq('month_year', monthYear),
         supabase.from('debt_payments').select('amount').eq('month_year', monthYear),
@@ -124,6 +126,7 @@ export default function Expenses() {
           return null
         }),
         fetchAdvanceCash(supabase, monthYear),
+        supabase.from('flocks').select('id, name').neq('is_active', 0).order('name'),
       ])
       setRecords(expRes.data || [])
       setCashReceived(calcCashReceived({
@@ -132,6 +135,7 @@ export default function Expenses() {
 
       setBalance(balRecord)
       setStaffList(staffRes.data || [])
+      setFlocks(flockRes.data || [])
       if (cfgRes.data?.value) setBagKg(Number(cfgRes.data.value) || 25)
     } finally {
       setLoading(false)
@@ -174,6 +178,7 @@ export default function Expenses() {
       bags: row.bags != null ? String(row.bags) : '',
       supplier: row.supplier || '',
       staff_id: row.staff_id ? String(row.staff_id) : '',
+      flock_id: row.flock_id ? String(row.flock_id) : '',
     })
     setShowModal(true)
   }
@@ -197,8 +202,12 @@ export default function Expenses() {
         supplier: isFeed ? form.supplier || null : null,
         staff_id: needsStaff && form.staff_id ? Number(form.staff_id) : null,
       }
-      if (editRecord) await supabase.from('expenses').update(data).eq('id', editRecord.id)
-      else await supabase.from('expenses').insert(data)
+      // flock_id only exists once supabase-flock-costing.sql has been run, so only send it when used
+      if (form.flock_id || (editRecord && 'flock_id' in editRecord)) data.flock_id = form.flock_id ? Number(form.flock_id) : null
+      const { error } = editRecord
+        ? await supabase.from('expenses').update(data).eq('id', editRecord.id)
+        : await supabase.from('expenses').insert(data)
+      if (error) { alert('Failed to save: ' + error.message); return }
       setShowModal(false)
       load()
     } finally {
@@ -344,6 +353,8 @@ export default function Expenses() {
               if (row.supplier) parts.push(`from ${row.supplier}`)
               desc = parts.join(' · ') || row.description
             }
+            const chargedTo = row.flock_id ? flocks.find(f => f.id === row.flock_id)?.name : null
+            if (chargedTo) desc = `${desc || row.category} · ${chargedTo}`
             return (
               <div key={row.id} className={styles.expCard}>
                 <div className={styles.expCardTop}>
@@ -423,6 +434,12 @@ export default function Expenses() {
                   </Sel>
                 </FormField>
               )}
+              <FormField label="Charge to flock" hint="Leave as shared if the cost is for all flocks">
+                <Sel value={form.flock_id} onChange={e => setForm(f => ({ ...f, flock_id: e.target.value }))}>
+                  <option value="">Shared (all flocks)</option>
+                  {flocks.map(fk => <option key={fk.id} value={String(fk.id)}>{fk.name}</option>)}
+                </Sel>
+              </FormField>
               <FormField label="Amount (₦)">
                 <Input type="number" min="0" step="0.01" value={form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))} required />
               </FormField>

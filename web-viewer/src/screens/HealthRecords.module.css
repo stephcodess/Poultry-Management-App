@@ -70,3 +70,20 @@
   .filterBar { grid-template-columns: 1fr; }
   .recordCardTop { flex-direction: column; align-items: flex-start; }
 }
+
+/* Medicine stock */
+.stockSection { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.stockHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.stockTitle { font-size: 14px; font-weight: 700; color: var(--color-text); }
+.stockSub { font-size: 12px; color: var(--color-text-secondary); }
+.stockTableWrap { overflow-x: auto; }
+.stockTable { width: 100%; border-collapse: collapse; font-size: 13px; }
+.stockTable th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--color-text-secondary); padding: 6px 8px; border-bottom: 1px solid var(--color-border); white-space: nowrap; }
+.stockTable td { padding: 8px; border-bottom: 1px solid var(--color-border); vertical-align: middle; }
+.stockTable td.num, .stockTable th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.usedBar { height: 6px; background: #e5e7eb; border-radius: 3px; overflow: hidden; min-width: 60px; }
+.usedFill { height: 100%; background: #6d28d9; }
+.warnBox { background: #fffbeb; border: 1px solid #fcd34d; border-radius: var(--radius-sm); padding: 10px 12px; font-size: 13px; color: #92400e; }
+.calcBox { background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: var(--radius-sm); padding: 10px 12px; font-size: 13px; color: #4c1d95; }
+.checkRow { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+@media (max-width: 600px) { .formGrid { grid-template-columns: 1fr; } }
