@@ -69,8 +69,29 @@
   background: #fff;
   border: 1px solid #e5e7eb;
   border-radius: 10px;
-  padding: 20px 24px;
-  max-width: 720px;
+  padding: 24px 32px;
+  max-width: 1400px;
+}
+
+/* Wide screens: cost list on the left, the calculation on the right */
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr);
+  gap: 32px;
+  align-items: start;
+}
+
+.calcCol {
+  position: sticky;
+  top: 16px;
+}
+
+.calcCol .calc { margin-top: 0; }
+
+@media (max-width: 1100px) {
+  .columns { grid-template-columns: 1fr; gap: 0; }
+  .calcCol { position: static; }
+  .calcCol .calc { margin-top: 20px; }
 }
 
 .heading {
@@ -211,4 +232,94 @@
 @media print {
   .toolbar { display: none; }
   .sheet { border: none; padding: 0; max-width: none; }
+  .columns { grid-template-columns: 1fr; }
+  .calcCol { position: static; }
 }
+
+.staffRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: -4px 0 16px;
+}
+
+.staffInput {
+  border: 1.5px solid #d1d5db;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 14px;
+  font-family: inherit;
+  min-width: 240px;
+}
+
+.hint {
+  font-size: 12px;
+  color: #6b7280;
+}
+
+@media print {
+  .staffRow { display: none; }
+}
+
+.sourceBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.smallBtn {
+  border: 1.5px solid #d1d5db;
+  border-radius: 7px;
+  padding: 5px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  background: #fff;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.smallOn {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.primaryBtn {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #fff;
+}
+
+.editTable {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 8px;
+}
+
+.editTable td {
+  padding: 4px 4px 4px 0;
+}
+
+.editTable select,
+.editTable input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1.5px solid #d1d5db;
+  border-radius: 7px;
+  padding: 6px 8px;
+  font-size: 14px;
+  font-family: inherit;
+}
+
+.editTable td:nth-child(1) { width: 26%; }
+.editTable td:nth-child(3) { width: 22%; }
+.editTable td:nth-child(4) { width: 36px; }
+
+@media print {
+  .sourceBar, .editTable, .smallBtn { display: none; }
+}
+
+.warn { color: #b45309; font-weight: 600; }

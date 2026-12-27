@@ -1,21 +1,55 @@
 // Cost per crate for a group of flocks in one month, worked out like the
 // farm notebook: total cost ÷ crates produced = cost per crate, then
 // average selling price − cost per crate = profit per crate.
+// The average selling price is for every egg sold on the farm that month,
+// as in the notebook (e.g. November: ₦396,700 ÷ 86 crates = ₦4,613).
 //
-// Where each cost comes from:
-//  - Feed: Feed Log entries with a price (bags used × price per bag). If the
-//    month has none, Feed expenses are used instead.
-//  - Medicine and vaccines: health records with a cost (the share of stock
-//    used). If the month has none, Medication expenses are used instead.
-//  - Everything else: expenses. An expense charged to a flock counts in
-//    full for that flock; a shared expense (no flock) is split between flocks
-//    by their share of the eggs produced that month.
+// A saved cost list (manualLines) replaces the costs below when the farm
+// wants only the items it lists to count, as in the notebook.
+//
+// Only what was USED counts. Anything bought but not used stays in the
+// store and is not part of the month's cost, so purchases are never read
+// straight from Expenses:
+//  - Feed: bags used, from the Feed Log, at the price per bag entered.
+//  - Medicine and vaccines: the share of stock used, from Health Records.
+//  - Staff and running costs (cleaning, septic tank, transport…): expenses
+//    charged to the chosen flocks. Feed and Medication expenses are
+//    purchases into the store, so they are skipped; untagged expenses are
+//    general spending and are skipped too.
+//  - Feed or medicine used by "all flocks" (no flock on the record) is split
+//    between flocks by their share of the eggs produced that month.
+// Staff costs are expenses in a staff category (Salary, IOU, Bonus…), linked
+// to a staff member, or whose description names someone on the staff list
+// (matched on the first four letters, so "Rohemat" still counts as Roheemat).
 
 const EGGS = r => (Number(r.crates) || 0) * 30 + (Number(r.pieces) || 0)
 const FEED = 'Feed'
 const MEDICINE = ['Medication', 'Veterinary']
+const STAFF_CATEGORIES = ['Salary', 'Salaries', 'IOU', 'Bonus', 'Labour', 'Wages']
 
-export function buildCostSheet({ flockIds, flocks, production, sales, expenses, healthRecords, feedLog, bagKg = 25, includeShared = true }) {
+export const DEFAULT_STAFF_NAMES = ['Roheemat', 'Mummy Mary']
+
+export function parseStaffNames(value) {
+  if (value == null || value === '') return DEFAULT_STAFF_NAMES
+  return String(value).split(',').map(s => s.trim()).filter(Boolean)
+}
+
+// Which staff member an expense is for, or null if it isn't staff pay
+function staffFor(e, staffNames, staffById) {
+  const desc = String(e.description || '').toLowerCase()
+  const words = desc.split(/[^a-z']+/).filter(Boolean)
+  for (const name of staffNames) {
+    const first = name.toLowerCase().split(/\s+/)[0]
+    const stem = first.slice(0, Math.min(4, first.length))
+    if (stem && words.some(w => w.startsWith(stem))) return name
+  }
+  if (e.staff_id && staffById[e.staff_id]) return staffById[e.staff_id]
+  if (STAFF_CATEGORIES.includes(e.category)) return e.description || e.category
+  return null
+}
+
+export function buildCostSheet({ flockIds, flocks, production, sales, expenses, healthRecords, feedLog, bagKg = 25, staffNames = DEFAULT_STAFF_NAMES, users = [], manualLines = null }) {
+  const staffById = Object.fromEntries(users.map(u => [u.id, u.name]))
   const selected = new Set(flockIds.map(Number))
   const nameOf = id => flocks.find(f => f.id === id)?.name || 'Unknown flock'
 
@@ -33,7 +67,6 @@ export function buildCostSheet({ flockIds, flocks, production, sales, expenses, 
     if (!amount) return
     if (flockId != null && !selected.has(Number(flockId))) return
     const isShared = flockId == null
-    if (isShared && !includeShared) return
     const portion = isShared && !everyFlockSelected ? share : 1
     lines.push({
       group, label, date,
@@ -44,37 +77,48 @@ export function buildCostSheet({ flockIds, flocks, production, sales, expenses, 
     })
   }
 
-  const pricedFeed = feedLog.filter(f => Number(f.cost_per_kg) > 0 && Number(f.quantity_kg) > 0)
-  const feedFromLog = pricedFeed.length > 0
-  const medicineUses = healthRecords.filter(h => Number(h.cost) > 0)
-  const medicineFromRecords = medicineUses.length > 0
+  if (manualLines) {
+    for (const m of manualLines) {
+      const amount = Number(m.amount) || 0
+      if (amount) lines.push({ group: m.group || 'Other costs', label: m.label || '', fullAmount: amount, amount, shared: false, flock: null })
+    }
+  }
 
-  if (feedFromLog) {
-    for (const f of pricedFeed) {
+  const feedUsed = manualLines ? [] : feedLog.filter(f => Number(f.quantity_kg) > 0)
+  const medicineUses = manualLines ? [] : healthRecords.filter(h => Number(h.cost) > 0)
+  // Feed entries saved without a price can't be costed; the page warns about them
+  const unpricedFeed = feedUsed.filter(f => !(Number(f.cost_per_kg) > 0) && (f.flock_id == null || selected.has(Number(f.flock_id))))
+
+  {
+    for (const f of feedUsed.filter(f => Number(f.cost_per_kg) > 0)) {
       const bags = Number(f.quantity_kg) / bagKg
       const perBag = Number(f.cost_per_kg) * bagKg
       add('Feed', `${round1(bags)} bags of ${f.feed_type || 'feed'} @ ${naira(perBag)}`, Number(f.quantity_kg) * Number(f.cost_per_kg), f.flock_id, f.date)
     }
   }
-  if (medicineFromRecords) {
+  {
     for (const h of medicineUses) add('Medicine & vaccines', h.name || h.record_type, Number(h.cost), h.flock_id, h.date)
   }
-  for (const e of expenses) {
-    const isFeed = e.category === FEED
-    const isMedicine = MEDICINE.includes(e.category)
-    if (isFeed && feedFromLog) continue
-    if (isMedicine && medicineFromRecords) continue
-    const group = isFeed ? 'Feed' : isMedicine ? 'Medicine & vaccines' : 'Other costs'
-    add(group, e.description || e.category, Number(e.amount), e.flock_id ?? null, e.date)
+  let untaggedSpend = 0
+  for (const e of manualLines ? [] : expenses) {
+    // Feed and medicine purchases go into the store; they count when used
+    if (e.category === FEED || MEDICINE.includes(e.category)) continue
+    if (e.flock_id == null) { untaggedSpend += Number(e.amount) || 0; continue }
+    const staff = staffFor(e, staffNames, staffById)
+    if (staff) {
+      const desc = e.description && e.description.toLowerCase() !== staff.toLowerCase() ? ` (${e.description})` : ''
+      add('Staff', staff + desc, Number(e.amount), e.flock_id, e.date)
+      continue
+    }
+    add('Other costs', e.description || e.category, Number(e.amount), e.flock_id, e.date)
   }
 
   const totalCost = lines.reduce((a, l) => a + l.amount, 0)
   const cratesProduced = ourEggs / 30
 
-  // Average selling price of eggs sold from the selected flocks
+  // Average selling price of every egg sold on the farm this month
   let soldEggs = 0, soldValue = 0
   for (const s of sales) {
-    if (!selected.has(Number(s.flock_id))) continue
     const eggs = EGGS(s)
     soldEggs += eggs
     soldValue += eggs / 30 * (Number(s.price_per_crate) || 0)
@@ -88,7 +132,8 @@ export function buildCostSheet({ flockIds, flocks, production, sales, expenses, 
   return {
     lines, totalCost, cratesProduced, cratesSold, soldValue, avgPrice,
     costPerCrate, profitPerCrate, profit: Math.round(profitPerCrate * cratesProduced),
-    share, everyFlockSelected, feedFromLog, medicineFromRecords,
+    share, everyFlockSelected, manual: !!manualLines, unpricedFeed: unpricedFeed.length, untaggedSpend,
+    feedRecords: feedUsed.length, medicineRecords: medicineUses.length,
   }
 }
 
