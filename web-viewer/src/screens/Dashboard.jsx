@@ -5,7 +5,7 @@ import {
 } from 'recharts'
 import { supabase } from '../supabaseClient'
 import { useMonth } from '../utils/MonthContext'
-import { formatCurrency, formatEggs, formatMonthYear } from '../utils/format'
+import { formatCurrency, formatEggs, formatMonthYear, flockAge } from '../utils/format'
 import dayjs from 'dayjs'
 import Modal from '../components/common/Modal'
 import Button from '../components/common/Button'
@@ -321,14 +321,11 @@ export default function Dashboard() {
         <div className={styles.flockAgeStrip}>
           {flocks.filter(f => f.date_acquired).map(f => {
             const live = getLiveBirds(f.id, f.initial_bird_count)
-            const ageWeeks = f.age_weeks_at_acquisition != null
-              ? f.age_weeks_at_acquisition + Math.floor(dayjs().diff(dayjs(f.date_acquired), 'day') / 7)
-              : dayjs().diff(dayjs(f.date_acquired), 'week')
             return (
               <div key={f.id} className={styles.flockAgeChip}>
                 <span className={styles.flockAgeDot} style={{ background: f.color || '#2563eb' }} />
                 <span className={styles.flockAgeName}>{f.name}</span>
-                <span className={styles.flockAgeValue}>{ageWeeks} wks · {live.toLocaleString()} birds</span>
+                <span className={styles.flockAgeValue}>{flockAge(f)} · {live.toLocaleString()} birds</span>
               </div>
             )
           })}

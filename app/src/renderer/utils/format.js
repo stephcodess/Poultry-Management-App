@@ -64,3 +64,31 @@ export const OTHER_INCOME_CATEGORIES = [
   'Refund',
   'Other',
 ]
+
+// A flock's hatch date: the day it was bought, less its age at purchase.
+export function flockHatchDate(flock) {
+  if (!flock?.date_acquired) return null
+  const weeks = Number(flock.age_weeks_at_acquisition) || 0
+  return dayjs(String(flock.date_acquired).slice(0, 10)).subtract(weeks * 7, 'day')
+}
+
+// Age between two dates as "1 year, 2 months, 3 weeks".
+export function formatAge(from, to = dayjs()) {
+  const end = dayjs(to)
+  let d = dayjs(from)
+  const years = end.diff(d, 'year'); d = d.add(years, 'year')
+  const months = end.diff(d, 'month'); d = d.add(months, 'month')
+  const weeks = Math.floor(end.diff(d, 'day') / 7)
+  const part = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+  const parts = []
+  if (years) parts.push(part(years, 'year'))
+  if (months) parts.push(part(months, 'month'))
+  if (weeks) parts.push(part(weeks, 'week'))
+  return parts.length ? parts.join(', ') : 'Under 1 week'
+}
+
+// A flock's current age, or null when its purchase date is unknown.
+export function flockAge(flock) {
+  const hatched = flockHatchDate(flock)
+  return hatched ? formatAge(hatched) : null
+}

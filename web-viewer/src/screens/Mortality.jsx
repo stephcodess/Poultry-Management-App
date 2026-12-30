@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react'
 import { supabase } from '../supabaseClient'
 import { useMonth } from '../utils/MonthContext'
 import { useAuth } from '../utils/AuthContext'
-import { formatDate, toMonthYear, MORTALITY_REASONS, REASON_ICONS } from '../utils/format'
+import { formatDate, toMonthYear, MORTALITY_REASONS, REASON_ICONS, flockAge } from '../utils/format'
 import Modal from '../components/common/Modal'
 import Button from '../components/common/Button'
 import FormField from '../components/common/FormField'
@@ -66,8 +66,7 @@ export default function Mortality() {
       const enriched = fks.map(fk => {
         const removed = allMov.filter(m => m.flock_id === fk.id).reduce((s, m) => s + (m.count || 0), 0)
         const live = Math.max(0, (fk.initial_bird_count || 0) - removed)
-        const age_weeks = fk.date_acquired ? dayjs().diff(dayjs(fk.date_acquired), 'week') : null
-        return { ...fk, live_birds: live, removed_total: removed, age_weeks }
+        return { ...fk, live_birds: live, removed_total: removed, age: flockAge(fk) }
       })
       setFlocks(enriched)
     } finally { setLoading(false) }
@@ -136,7 +135,7 @@ export default function Mortality() {
               <div className={styles.birdCardHeader}>
                 <div className={styles.birdDot} style={{ background: fk.color || '#dc2626' }} />
                 <div className={styles.birdName}>{fk.name}</div>
-                {fk.age_weeks != null && <div className={styles.birdAge}>{fk.age_weeks}w old</div>}
+                {fk.age && <div className={styles.birdAge}>{fk.age} old</div>}
               </div>
               <div className={styles.birdStats}>
                 <div className={styles.birdStat}>

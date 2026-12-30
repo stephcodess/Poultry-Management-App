@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react'
 import PageLoader from '../components/common/PageLoader'
 import { useMonth } from '../utils/MonthContext'
-import { formatDate, toMonthYear } from '../utils/format'
+import { formatDate, toMonthYear, flockAge } from '../utils/format'
 import Table from '../components/common/Table'
 import Button from '../components/common/Button'
 import Modal from '../components/common/Modal'
@@ -172,16 +172,14 @@ export default function FlockMovements() {
           const removalPct = f.initial_bird_count > 0
             ? ((f.total_removed / f.initial_bird_count) * 100).toFixed(1)
             : 0
-          const currentAgeWeeks = (f.age_weeks_at_acquisition != null && f.date_acquired)
-            ? f.age_weeks_at_acquisition + Math.floor(dayjs().diff(dayjs(f.date_acquired), 'day') / 7)
-            : null
+          const currentAge = (f.age_weeks_at_acquisition != null && f.date_acquired) ? flockAge(f) : null
           return (
             <div key={f.id} className={mStyles.birdCard} style={{ borderTopColor: f.color }}>
               <div className={mStyles.birdCardHeader}>
                 <span className={mStyles.flockDot} style={{ background: f.color }} />
                 <span className={mStyles.flockName}>{f.name}</span>
-                {currentAgeWeeks != null && (
-                  <span className={mStyles.ageTag}>{currentAgeWeeks} wks old</span>
+                {currentAge && (
+                  <span className={mStyles.ageTag}>{currentAge} old</span>
                 )}
               </div>
               <div className={mStyles.birdStat}>

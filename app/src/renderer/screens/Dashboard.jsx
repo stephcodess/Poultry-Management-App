@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import dayjs from 'dayjs'
 import PageLoader from '../components/common/PageLoader'
 import { useMonth } from '../utils/MonthContext'
-import { formatCurrency, formatEggs, formatMonthYear } from '../utils/format'
+import { formatCurrency, formatEggs, formatMonthYear, flockAge } from '../utils/format'
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, BarChart, Bar, PieChart, Pie, Cell,
@@ -204,13 +204,11 @@ export default function Dashboard() {
       {flocks.some(f => f.age_weeks_at_acquisition != null && f.date_acquired) && (
         <div className={styles.flockAgeStrip}>
           {flocks.filter(f => f.age_weeks_at_acquisition != null && f.date_acquired).map(f => {
-            const weeksElapsed = Math.floor(dayjs().diff(dayjs(f.date_acquired), 'day') / 7)
-            const currentAge = f.age_weeks_at_acquisition + weeksElapsed
             return (
               <div key={f.id} className={styles.flockAgeChip}>
                 <span className={styles.flockAgeDot} style={{ background: f.color }} />
                 <span className={styles.flockAgeName}>{f.name}</span>
-                <span className={styles.flockAgeValue}>{currentAge} wks old</span>
+                <span className={styles.flockAgeValue}>{flockAge(f)} old</span>
               </div>
             )
           })}
